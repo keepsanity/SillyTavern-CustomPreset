@@ -619,6 +619,254 @@ function showQuickToggleNamePickerModal(options) {
     window.visualViewport?.addEventListener('resize', positionModal);
 }
 
+/**
+ * 입력한 토글 이름을 모델의 그룹 키로 바꾼다.
+ * 태그/폴더가 붙은 기존 그룹과 이름(라벨)이 같으면 그 그룹으로 들어간다. (같은 이름 = 같은 버튼)
+ * @param {Map<string, Set<string>>} model
+ * @param {string} label
+ * @returns {string}
+ */
+function resolveToggleKey(model, label) {
+    if (model.has(label)) return label;
+    const matches = Array.from(model.keys()).filter(key => parseGroupKey(key).label === label);
+    return matches.length === 1 ? matches[0] : label;
+}
+
+/**
+ * 고른 프롬프트를 각자 지정한 이름의 토글에 넣는다. 이미 그 토글에 들어 있으면 건너뛴다.
+ * @param {Map<string, Set<string>>} model
+ * @param {{identifier: string, label: string}[]} picks
+ * @returns {string[]} 프롬프트가 새로 들어간 그룹 키 (중복 없음)
+ */
+function addNamedToggles(model, picks) {
+    const touched = [];
+    for (const { identifier, label } of picks) {
+        const key = resolveToggleKey(model, label);
+        if (!model.has(key)) model.set(key, new Set());
+        const members = model.get(key);
+        if (members.has(identifier)) continue;
+        members.add(identifier);
+        if (!touched.includes(key)) touched.push(key);
+    }
+    return touched;
+}
+
+/**
+ * 프롬프트 여러 개를 체크하고 각각 토글 이름을 적어 한 번에 넣는 창. 결과는 토글 관리창의 편집 모델에만 들어간다.
+ * @param {{prompts: object[], model: Map<string, Set<string>>, onDone: (touched: string[]) => void}} options
+ */
+function showBulkIndividualToggleModal({ prompts, model, onDone }) {
+    const overlay = document.createElement('div');
+    overlay.className = 'custom_preset_position_modal_overlay custom_preset_name_picker_overlay';
+
+    const modal = document.createElement('div');
+    modal.className = 'custom_preset_position_modal custom_preset_name_picker_modal custom_preset_bulk_toggle_modal';
+
+    let lastViewWidth = -1;
+    const positionModal = () => {
+        modal.style.top = Math.max(10, (window.innerHeight - modal.offsetHeight) / 2) + 'px';
+        const viewWidth = window.innerWidth;
+        if (viewWidth === lastViewWidth) return;
+        lastViewWidth = viewWidth;
+        modal.style.left = Math.max(10, (viewWidth - modal.offsetWidth) / 2) + 'px';
+    };
+
+    const removeModal = () => {
+        window.removeEventListener('resize', positionModal);
+        window.visualViewport?.removeEventListener('resize', positionModal);
+        overlay.remove();
+        modal.remove();
+    };
+
+    /** @type {Map<string, string>} identifier → 입력한 토글 이름 */
+    const selected = new Map();
+    let keyword = '';
+
+    const title = document.createElement('h3');
+    title.textContent = L.toggleBulkTitle;
+    title.style.marginBottom = '8px';
+
+    const desc = document.createElement('p');
+    desc.textContent = L.toggleBulkDesc;
+    desc.style.marginBottom = '10px';
+    desc.style.opacity = '0.7';
+    desc.style.fontSize = '0.9em';
+
+    const search = document.createElement('input');
+    search.className = 'text_pole';
+    search.type = 'text';
+    search.placeholder = L.toggleGroupSearchPlaceholder;
+    search.addEventListener('input', () => {
+        keyword = search.value.trim().toLowerCase();
+        renderList();
+    });
+
+    // 이미 있는 토글 이름을 자동완성으로 띄워서 같은 버튼에 넣기 쉽게 한다.
+    const datalist = document.createElement('datalist');
+    datalist.id = `custom_preset_bulk_toggle_names_${Date.now()}`;
+    for (const label of new Set(Array.from(model.keys(), key => parseGroupKey(key).label))) {
+        const option = document.createElement('option');
+        option.value = label;
+        datalist.appendChild(option);
+    }
+
+    const list = document.createElement('div');
+    list.className = 'custom_preset_group_member_list custom_preset_bulk_toggle_list';
+
+    const visiblePrompts = () => prompts.filter(prompt => matchesSearch(prompt, keyword));
+
+    const createBtn = document.createElement('button');
+    createBtn.type = 'button';
+    createBtn.className = 'menu_button';
+
+    const updateCreateBtn = () => {
+        createBtn.textContent = L.toggleBulkCreate(selected.size);
+        createBtn.disabled = selected.size === 0;
+        createBtn.style.opacity = selected.size === 0 ? '0.5' : '';
+    };
+
+    function renderList() {
+        list.innerHTML = '';
+        const visible = visiblePrompts();
+        if (visible.length === 0) {
+            const empty = document.createElement('div');
+            empty.className = 'custom_preset_empty_message';
+            empty.textContent = keyword ? L.noSearchResults : L.noPromptsInPreset;
+            list.appendChild(empty);
+            return;
+        }
+
+        for (const prompt of visible) {
+            const row = document.createElement('div');
+            row.className = 'custom_preset_bulk_toggle_row';
+
+            const label = document.createElement('label');
+            label.className = 'checkbox_label custom_preset_group_member';
+
+            const checkbox = document.createElement('input');
+            checkbox.type = 'checkbox';
+            checkbox.checked = selected.has(prompt.identifier);
+
+            const nameSpan = document.createElement('span');
+            nameSpan.className = 'custom_preset_group_member_name';
+            nameSpan.textContent = prompt.name;
+
+            label.appendChild(checkbox);
+            label.appendChild(nameSpan);
+
+            const groups = getMembershipFromModel(model, prompt.identifier).map(n => parseGroupKey(n).label);
+            if (groups.length > 0) {
+                const badge = document.createElement('span');
+                badge.className = 'custom_preset_group_member_others';
+                badge.textContent = groups.join(', ');
+                label.appendChild(badge);
+            }
+            row.appendChild(label);
+
+            // 이름 칸은 체크한 줄에만 보인다. label 밖에 둬야 칸을 눌러도 체크가 풀리지 않는다.
+            const nameInput = document.createElement('input');
+            nameInput.className = 'text_pole';
+            nameInput.type = 'text';
+            nameInput.placeholder = L.toggleBulkNamePlaceholder;
+            nameInput.setAttribute('list', datalist.id);
+            nameInput.dataset.identifier = prompt.identifier;
+            nameInput.value = selected.get(prompt.identifier) || '';
+            nameInput.style.display = checkbox.checked ? '' : 'none';
+            nameInput.addEventListener('input', () => {
+                selected.set(prompt.identifier, nameInput.value);
+            });
+            row.appendChild(nameInput);
+
+            checkbox.addEventListener('change', () => {
+                if (checkbox.checked) {
+                    selected.set(prompt.identifier, nameInput.value);
+                    nameInput.style.display = '';
+                    nameInput.focus();
+                } else {
+                    selected.delete(prompt.identifier);
+                    nameInput.style.display = 'none';
+                }
+                updateCreateBtn();
+            });
+
+            list.appendChild(row);
+        }
+    }
+
+    const btnRow = document.createElement('div');
+    btnRow.className = 'custom_preset_group_footer';
+
+    const cancelBtn = document.createElement('button');
+    cancelBtn.type = 'button';
+    cancelBtn.className = 'menu_button';
+    cancelBtn.textContent = L.cancel;
+    cancelBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        removeModal();
+    });
+
+    const focusPrompt = (identifier) => {
+        if (!visiblePrompts().some(prompt => prompt.identifier === identifier)) {
+            search.value = '';
+            keyword = '';
+            renderList();
+        }
+        const input = Array.from(list.querySelectorAll('input.text_pole')).find(el => el.dataset.identifier === identifier);
+        input?.focus();
+    };
+
+    createBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (selected.size === 0) return;
+        // 프롬프트 순서대로 넣어야 새 버튼 순서도 프리셋 순서를 따른다.
+        const picks = [];
+        for (const prompt of prompts) {
+            if (!selected.has(prompt.identifier)) continue;
+            const label = String(selected.get(prompt.identifier) || '').trim();
+            if (!label) {
+                toastr.warning(L.toggleBulkNameMissing(prompt.name));
+                focusPrompt(prompt.identifier);
+                return;
+            }
+            if (!isValidGroupNamePart(label)) {
+                focusPrompt(prompt.identifier);
+                return;
+            }
+            picks.push({ identifier: prompt.identifier, label });
+        }
+        const touched = addNamedToggles(model, picks);
+        removeModal();
+        onDone(touched);
+    });
+
+    btnRow.appendChild(cancelBtn);
+    btnRow.appendChild(createBtn);
+
+    modal.appendChild(title);
+    modal.appendChild(desc);
+    modal.appendChild(search);
+    modal.appendChild(datalist);
+    modal.appendChild(list);
+    modal.appendChild(btnRow);
+
+    renderList();
+    updateCreateBtn();
+
+    const stopAll = (e) => e.stopPropagation();
+    for (const evt of ['click', 'mousedown', 'mouseup', 'pointerdown', 'pointerup', 'touchstart', 'touchend']) {
+        modal.addEventListener(evt, stopAll);
+        overlay.addEventListener(evt, stopAll);
+    }
+    overlay.addEventListener('click', () => removeModal());
+
+    document.body.appendChild(overlay);
+    document.body.appendChild(modal);
+
+    requestAnimationFrame(positionModal);
+    window.addEventListener('resize', positionModal);
+    window.visualViewport?.addEventListener('resize', positionModal);
+}
+
 function showQuickToggleGroupModal() {
     const preset = getActivePromptManagerPreset();
     const allPrompts = getOrderedPrompts(preset);
@@ -854,6 +1102,27 @@ function showQuickToggleGroupModal() {
         renderMembers();
     });
 
+    const bulkBtn = document.createElement('button');
+    bulkBtn.type = 'button';
+    bulkBtn.className = 'menu_button';
+    bulkBtn.innerHTML = `<i class="fa-solid fa-list-check"></i> ${L.toggleBulkButton}`;
+    bulkBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        // 버튼은 프롬프트 매니저에 연결된 프롬프트에만 생기므로 연결된 것만 보여준다.
+        const linked = allPrompts.filter(({ isLinked }) => isLinked).map(({ prompt }) => prompt);
+        showBulkIndividualToggleModal({
+            prompts: linked,
+            model,
+            onDone: (created) => {
+                if (created.length === 0) return;
+                selectedGroup = created[0];
+                renderGroups();
+                renderMembers();
+                toastr.info(L.toggleBulkAdded(created.length));
+            },
+        });
+    });
+
     const renameBtn = document.createElement('button');
     renameBtn.type = 'button';
     renameBtn.className = 'menu_button';
@@ -945,6 +1214,7 @@ function showQuickToggleGroupModal() {
     });
 
     groupActions.appendChild(addBtn);
+    groupActions.appendChild(bulkBtn);
     groupActions.appendChild(renameBtn);
     groupActions.appendChild(setBtn);
     groupActions.appendChild(folderBtn);
@@ -1028,13 +1298,8 @@ function showQuickToggleGroupModal() {
 }
 
 export function createQuickToggleGroupUI() {
-    // 라벨과 버튼을 한 줄에 둔다. (항목이 둘뿐이라 줄을 나누면 공간만 낭비됨)
     const section = document.createElement('div');
     section.id = 'custom_preset_toggle_group_section';
-
-    const label = document.createElement('label');
-    label.textContent = L.toggleGroupLabel;
-    label.className = 'custom_preset_toggle_group_label';
 
     const manageBtn = document.createElement('button');
     manageBtn.type = 'button';
@@ -1044,7 +1309,6 @@ export function createQuickToggleGroupUI() {
     manageBtn.title = L.toggleGroupManageTitle;
     manageBtn.addEventListener('click', showQuickToggleGroupModal);
 
-    section.appendChild(label);
     section.appendChild(manageBtn);
     return section;
 }
