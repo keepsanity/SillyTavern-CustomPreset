@@ -301,5 +301,8 @@
     "CustomPreset.snapshotNoPreset": "No preset is selected.",
     "CustomPreset.snapshotClose": "Close",
     "CustomPreset.enableSnapshot": "Show Preset Snapshot button",
-    "CustomPreset.enableSnapshotNote": "Shows the \"Snapshot\" button that backs up and restores the whole preset. Turning this off does not delete saved snapshots."
+    "CustomPreset.enableSnapshotNote": "Shows the \"Snapshot\" button that backs up and restores the whole preset. Turning this off does not delete saved snapshots.",
+    "CustomPreset.snapshotDelete": "Delete",
+    "CustomPreset.snapshotDeleteConfirm": "Delete the snapshot (${0})?\n(The preset itself is kept)",
+    "CustomPreset.snapshotDeleted": "Snapshot deleted."
 }

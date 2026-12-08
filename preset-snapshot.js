@@ -25,8 +25,28 @@ export function hashPresetName(text) {
     return fnv1a(0x811c9dc5) + fnv1a(0x1b873593);
 }
 
+function fileNameFor(presetName) {
+    return `${FILE_PREFIX}${hashPresetName(presetName)}.json`;
+}
+
 function transportFor(presetName) {
-    return jsonFileTransport(`${FILE_PREFIX}${hashPresetName(presetName)}.json`, getRequestHeaders);
+    return jsonFileTransport(fileNameFor(presetName), getRequestHeaders);
+}
+
+/**
+ * 저장된 스냅샷 파일을 지운다. 프리셋 자체는 건드리지 않는다.
+ * @param {string} presetName
+ * @returns {Promise<void>}
+ */
+export async function deletePresetSnapshot(presetName) {
+    // 해시가 겹친 다른 프리셋의 파일을 지우지 않도록 내 것인지 먼저 확인한다.
+    if (!await readPresetSnapshot(presetName)) return;
+    const response = await fetch('/api/files/delete', {
+        method: 'POST',
+        headers: getRequestHeaders(),
+        body: JSON.stringify({ path: `user/files/${fileNameFor(presetName)}` }),
+    });
+    if (!response.ok && response.status !== 404) throw new Error(`Snapshot delete failed: ${response.status}`);
 }
 
 /**
@@ -151,12 +171,19 @@ export function showPresetSnapshotModal() {
     restoreBtn.className = 'menu_button';
     restoreBtn.innerHTML = `<i class="fa-solid fa-clock-rotate-left"></i> ${L.snapshotRestore}`;
 
+    const deleteBtn = document.createElement('button');
+    deleteBtn.type = 'button';
+    deleteBtn.className = 'menu_button';
+    deleteBtn.innerHTML = `<i class="fa-solid fa-trash"></i> ${L.snapshotDelete}`;
+
     let savedAt = 0;
     const formatTime = (time) => new Date(time).toLocaleString([], { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
     const renderStatus = () => {
         timeLine.textContent = savedAt ? L.snapshotSavedAt(formatTime(savedAt)) : L.snapshotNone;
-        restoreBtn.disabled = !savedAt;
-        restoreBtn.style.opacity = savedAt ? '' : '0.5';
+        for (const button of [restoreBtn, deleteBtn]) {
+            button.disabled = !savedAt;
+            button.style.opacity = savedAt ? '' : '0.5';
+        }
     };
     const reportError = (error) => {
         console.error('[CustomPreset] Snapshot:', error);
@@ -195,9 +222,23 @@ export function showPresetSnapshotModal() {
         }
     });
 
+    deleteBtn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        if (!savedAt || !confirm(L.snapshotDeleteConfirm(formatTime(savedAt)))) return;
+        try {
+            await deletePresetSnapshot(presetName);
+            savedAt = 0;
+            renderStatus();
+            toastr.success(L.snapshotDeleted);
+        } catch (error) {
+            reportError(error);
+        }
+    });
+
     row.appendChild(status);
     row.appendChild(saveBtn);
     row.appendChild(restoreBtn);
+    row.appendChild(deleteBtn);
 
     const btnRow = document.createElement('div');
     btnRow.className = 'custom_preset_group_footer';

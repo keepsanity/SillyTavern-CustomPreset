@@ -301,5 +301,8 @@
     "CustomPreset.snapshotNoPreset": "선택된 프리셋이 없습니다.",
     "CustomPreset.snapshotClose": "닫기",
     "CustomPreset.enableSnapshot": "프리셋 스냅샷 버튼 표시",
-    "CustomPreset.enableSnapshotNote": "프리셋 전체를 백업해 두고 되돌리는 \"스냅샷\" 버튼을 표시합니다. 끄더라도 이미 저장한 스냅샷은 지워지지 않습니다."
+    "CustomPreset.enableSnapshotNote": "프리셋 전체를 백업해 두고 되돌리는 \"스냅샷\" 버튼을 표시합니다. 끄더라도 이미 저장한 스냅샷은 지워지지 않습니다.",
+    "CustomPreset.snapshotDelete": "삭제",
+    "CustomPreset.snapshotDeleteConfirm": "스냅샷(${0})을 삭제할까요?\n(프리셋 자체는 그대로 남습니다)",
+    "CustomPreset.snapshotDeleted": "스냅샷을 삭제했습니다."
 }
