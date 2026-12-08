@@ -1789,28 +1789,6 @@ function showQuickToggleGroupModal() {
         });
     });
 
-    const moveBtn = document.createElement('button');
-    moveBtn.type = 'button';
-    moveBtn.className = 'menu_button';
-    moveBtn.innerHTML = `<i class="fa-solid fa-truck-moving"></i> ${L.toggleMoveButton}`;
-    moveBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        showToggleMoveChoice({
-            targetPrompts: allPrompts.map(({ prompt }) => prompt),
-            model,
-            onDone: (touched) => {
-                if (touched.length === 0) {
-                    toastr.info(L.toggleMoveNothing);
-                    return;
-                }
-                selectedGroup = touched[0];
-                renderGroups();
-                renderMembers();
-                toastr.info(L.toggleMoveAdded(touched.length));
-            },
-        });
-    });
-
     const renameBtn = document.createElement('button');
     renameBtn.type = 'button';
     renameBtn.className = 'menu_button';
@@ -1903,7 +1881,6 @@ function showQuickToggleGroupModal() {
 
     groupActions.appendChild(addBtn);
     groupActions.appendChild(bulkBtn);
-    groupActions.appendChild(moveBtn);
     groupActions.appendChild(renameBtn);
     groupActions.appendChild(setBtn);
     groupActions.appendChild(folderBtn);
@@ -1986,6 +1963,31 @@ function showQuickToggleGroupModal() {
     window.visualViewport?.addEventListener('resize', positionModal);
 }
 
+// 토글 관리 창을 거치지 않는 이사. 토글 버튼을 가져오면 바로 프리셋에 저장한다.
+function startToggleMove() {
+    const preset = getActivePromptManagerPreset();
+    const allPrompts = getOrderedPrompts(preset);
+    if (allPrompts.length === 0) {
+        toastr.warning(L.noPromptsInPreset);
+        return;
+    }
+    const initialModel = buildQuickToggleGroupModel(preset);
+    const model = new Map(Array.from(initialModel, ([name, members]) => [name, new Set(members)]));
+    showToggleMoveChoice({
+        targetPrompts: allPrompts.map(({ prompt }) => prompt),
+        model,
+        onDone: (touched) => {
+            if (touched.length === 0 || applyQuickToggleGroupModel(preset, initialModel, model) === 0) {
+                toastr.info(L.toggleMoveNothing);
+                return;
+            }
+            saveActivePreset();
+            renderQuickToggleButtons();
+            toastr.success(L.toggleMoveAdded(touched.length));
+        },
+    });
+}
+
 export function createQuickToggleGroupUI() {
     const section = document.createElement('div');
     section.id = 'custom_preset_toggle_group_section';
@@ -1998,14 +2000,22 @@ export function createQuickToggleGroupUI() {
     manageBtn.title = L.toggleGroupManageTitle;
     manageBtn.addEventListener('click', showQuickToggleGroupModal);
 
+    const moveBtn = document.createElement('button');
+    moveBtn.type = 'button';
+    moveBtn.id = 'custom_preset_toggle_move_btn';
+    moveBtn.className = 'menu_button';
+    moveBtn.innerHTML = `<i class="fa-solid fa-truck-moving"></i> ${L.toggleMoveButton}`;
+    moveBtn.addEventListener('click', startToggleMove);
+
     const snapshotBtn = document.createElement('button');
     snapshotBtn.type = 'button';
     snapshotBtn.id = 'custom_preset_snapshot_btn';
     snapshotBtn.className = 'menu_button';
-    snapshotBtn.innerHTML = `<i class="fa-solid fa-camera"></i> ${L.snapshotButton}`;
+    snapshotBtn.innerHTML = `<i class="fa-solid fa-box-archive"></i> ${L.snapshotButton}`;
     snapshotBtn.addEventListener('click', showPresetSnapshotModal);
 
     section.appendChild(manageBtn);
+    section.appendChild(moveBtn);
     section.appendChild(snapshotBtn);
     return section;
 }

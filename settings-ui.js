@@ -582,6 +582,7 @@ export function createExtensionSettingsMenu() {
     drawerContent.appendChild(translationTemplateLabel);
     drawerContent.appendChild(translationTemplateArea);
     drawerContent.appendChild(translationTemplateNote);
+    groupSettingCards(drawerContent);
     drawer.appendChild(drawerHeader);
     drawer.appendChild(drawerContent);
     container.appendChild(drawer);
@@ -612,6 +613,25 @@ export function createExtensionSettingsMenu() {
     translationTemplateLabel.style.display = subVisible || 'block';
     translationTemplateArea.style.display = subVisible;
     translationTemplateNote.style.display = subVisible;
+}
+
+// 체크박스 줄과 그 설명·하위 옵션을 카드 하나로 묶는다. 구분선은 카드 간격이 대신한다.
+function groupSettingCards(root) {
+    root.classList.add('custom_preset_settings');
+    let card = null;
+    for (const node of Array.from(root.children)) {
+        if (node.tagName === 'HR') {
+            node.remove();
+            card = null;
+            continue;
+        }
+        if (node.matches('label.checkbox_label')) {
+            card = document.createElement('div');
+            card.className = 'custom_preset_setting_card';
+            root.insertBefore(card, node);
+        }
+        if (card) card.appendChild(node);
+    }
 }
 
 export function applyFeatureVisibility() {
@@ -661,6 +681,8 @@ export function applyFeatureVisibility() {
         toggleGroupSection.style.display = showManage || showSnapshot ? '' : 'none';
         const manageBtn = document.getElementById('custom_preset_toggle_group_manage_btn');
         if (manageBtn) manageBtn.style.display = showManage ? '' : 'none';
+        const moveBtn = document.getElementById('custom_preset_toggle_move_btn');
+        if (moveBtn) moveBtn.style.display = showManage ? '' : 'none';
         const snapshotBtn = document.getElementById('custom_preset_snapshot_btn');
         if (snapshotBtn) {
             snapshotBtn.style.display = showSnapshot ? '' : 'none';

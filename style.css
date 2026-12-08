@@ -460,6 +460,7 @@
 }
 
 #custom_preset_toggle_group_manage_btn,
+#custom_preset_toggle_move_btn,
 #custom_preset_snapshot_btn {
     flex-direction: row;
     justify-content: center;
@@ -475,9 +476,78 @@
     width: auto;
 }
 
+#custom_preset_toggle_move_btn,
 #custom_preset_snapshot_btn {
     flex: 0 0 auto;
     width: auto;
+}
+
+/* ----- 확장 설정: 옵션 카드 ----- */
+.custom_preset_settings {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding-top: 6px;
+}
+
+.custom_preset_setting_card {
+    padding: 10px 12px;
+    border: 1px solid var(--SmartThemeBorderColor);
+    border-radius: 10px;
+    background-color: color-mix(in srgb, var(--SmartThemeBodyColor) 4%, transparent);
+    transition: opacity 0.15s ease;
+}
+
+/* 꺼둔 옵션은 한 톤 낮춘다 */
+.custom_preset_setting_card:has(> label.checkbox_label > input[type="checkbox"]:not(:checked)) {
+    opacity: 0.62;
+}
+
+.custom_preset_setting_card > label.checkbox_label {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 0;
+    cursor: pointer;
+}
+
+.custom_preset_setting_card > label.checkbox_label > input[type="checkbox"] {
+    flex: 0 0 auto;
+    width: 18px;
+    height: 18px;
+    margin: 0;
+}
+
+.custom_preset_setting_card > label.checkbox_label strong {
+    font-weight: 600;
+}
+
+/* 설명과 하위 옵션은 체크박스 폭만큼 들여 제목 글자에 맞춘다 */
+.custom_preset_setting_card > small.notes {
+    display: block;
+    margin: 3px 0 0 28px;
+    line-height: 1.45;
+    opacity: 0.7;
+}
+
+.custom_preset_setting_card > div,
+.custom_preset_setting_card > label:not(.checkbox_label),
+.custom_preset_setting_card > select,
+.custom_preset_setting_card > textarea {
+    margin-left: 28px !important;
+}
+
+.custom_preset_setting_card > select,
+.custom_preset_setting_card > textarea {
+    width: calc(100% - 28px);
+    box-sizing: border-box;
+}
+
+.custom_preset_setting_card > .menu_button {
+    display: inline-flex;
+    width: fit-content;
+    gap: 6px;
+    margin: 8px 0 0 28px !important;
 }
 
 /* Toggle Group Manager Modal */
