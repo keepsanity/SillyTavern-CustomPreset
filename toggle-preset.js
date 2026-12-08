@@ -297,7 +297,7 @@ export function initPresetTracking() {
 }
 
 /**
- * 두 프리셋의 프롬프트 ID가 거의 같으면 한쪽이 다른 쪽의 복제본이라고 본다.
+ * 두 프리셋의 프롬프트 ID가 완전히 같으면 한쪽이 다른 쪽의 복제본이라고 본다.
  * @param {{prompts?: {identifier: string}[]}|null} a
  * @param {{prompts?: {identifier: string}[]}|null} b
  * @returns {boolean}
@@ -305,10 +305,9 @@ export function initPresetTracking() {
 export function isLikelyDuplicatePreset(a, b) {
     const idsA = new Set((a?.prompts || []).map(prompt => prompt?.identifier).filter(Boolean));
     const idsB = new Set((b?.prompts || []).map(prompt => prompt?.identifier).filter(Boolean));
-    if (idsA.size === 0 || idsB.size === 0) return false;
-    let shared = 0;
-    for (const id of idsA) if (idsB.has(id)) shared++;
-    return shared >= Math.max(idsA.size, idsB.size) * 0.8;
+    if (idsA.size === 0 || idsA.size !== idsB.size) return false;
+    for (const id of idsA) if (!idsB.has(id)) return false;
+    return true;
 }
 
 /**
