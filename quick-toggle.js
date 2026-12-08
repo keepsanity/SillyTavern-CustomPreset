@@ -7,6 +7,8 @@ import { showPresetSnapshotModal } from './preset-snapshot.js';
 import { getActivePresetName, getActivePromptManagerPreset, getOrderedPrompts, getPresetByName, getPresetNames } from './preset-utils.js';
 import { getFeatureSettings, saveFeatureSettings } from './settings-store.js';
 import { matchesSearch, saveActivePreset } from './shared.js';
+import { getTogglePresetsStorage, importTogglePresets, mapTogglePresetsForMove } from './toggle-preset.js';
+import { reportToggleStorageError } from './toggle-storage.js';
 import { L } from './translations.js';
 
 let quickToggleButtonListenerAttached = false;
@@ -923,6 +925,84 @@ function applyToggleMove(model, sourceModel, mapping) {
 }
 
 /**
+ * 이사 종류를 고르는 창. 토글 프리셋 기능이 꺼져 있으면 묻지 않고 토글 버튼 이사로 간다.
+ * @param {{targetPrompts: object[], model: Map<string, Set<string>>, onDone: (touched: string[]) => void}} options
+ */
+function showToggleMoveChoice(options) {
+    if (getFeatureSettings().showTogglePresetFeature === false) {
+        showToggleMoveModal(options);
+        return;
+    }
+
+    const overlay = document.createElement('div');
+    overlay.className = 'custom_preset_position_modal_overlay custom_preset_name_picker_overlay';
+    const modal = document.createElement('div');
+    modal.className = 'custom_preset_position_modal custom_preset_name_picker_modal custom_preset_move_choice_modal';
+
+    const positionModal = () => {
+        modal.style.top = Math.max(10, (window.innerHeight - modal.offsetHeight) / 2) + 'px';
+        modal.style.left = Math.max(10, (window.innerWidth - modal.offsetWidth) / 2) + 'px';
+    };
+    const removeModal = () => {
+        overlay.remove();
+        modal.remove();
+    };
+
+    const title = document.createElement('h3');
+    title.textContent = L.toggleMoveChoiceTitle;
+    title.style.marginBottom = '10px';
+    modal.appendChild(title);
+
+    const choices = [
+        { mode: 'buttons', icon: 'fa-toggle-on', label: L.toggleMoveChoiceButtons, note: L.toggleMoveChoiceButtonsNote },
+        { mode: 'presets', icon: 'fa-layer-group', label: L.toggleMoveChoicePresets, note: L.toggleMoveChoicePresetsNote },
+    ];
+    for (const choice of choices) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'menu_button custom_preset_move_choice_btn';
+        const head = document.createElement('span');
+        head.innerHTML = `<i class="fa-solid ${choice.icon}"></i> `;
+        head.append(choice.label);
+        const note = document.createElement('small');
+        note.textContent = choice.note;
+        btn.appendChild(head);
+        btn.appendChild(note);
+        btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            removeModal();
+            if (choice.mode === 'presets') showTogglePresetMoveModal({ targetPrompts: options.targetPrompts });
+            else showToggleMoveModal(options);
+        });
+        modal.appendChild(btn);
+    }
+
+    const btnRow = document.createElement('div');
+    btnRow.className = 'custom_preset_group_footer';
+    const cancelBtn = document.createElement('button');
+    cancelBtn.type = 'button';
+    cancelBtn.className = 'menu_button';
+    cancelBtn.textContent = L.cancel;
+    cancelBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        removeModal();
+    });
+    btnRow.appendChild(cancelBtn);
+    modal.appendChild(btnRow);
+
+    const stopAll = (e) => e.stopPropagation();
+    for (const evt of ['click', 'mousedown', 'mouseup', 'pointerdown', 'pointerup', 'touchstart', 'touchend']) {
+        modal.addEventListener(evt, stopAll);
+        overlay.addEventListener(evt, stopAll);
+    }
+    overlay.addEventListener('click', () => removeModal());
+
+    document.body.appendChild(overlay);
+    document.body.appendChild(modal);
+    requestAnimationFrame(positionModal);
+}
+
+/**
  * 다른 프리셋의 토글을 가져오는 창. 결과는 토글 관리창의 편집 모델에만 들어간다.
  * @param {{targetPrompts: object[], model: Map<string, Set<string>>, onDone: (touched: string[]) => void}} options
  */
@@ -1103,6 +1183,265 @@ function showToggleMoveModal({ targetPrompts, model, onDone }) {
     modal.appendChild(desc);
     modal.appendChild(presetSelect);
     modal.appendChild(status);
+    modal.appendChild(list);
+    modal.appendChild(btnRow);
+
+    renderList();
+
+    const stopAll = (e) => e.stopPropagation();
+    for (const evt of ['click', 'mousedown', 'mouseup', 'pointerdown', 'pointerup', 'touchstart', 'touchend']) {
+        modal.addEventListener(evt, stopAll);
+        overlay.addEventListener(evt, stopAll);
+    }
+    overlay.addEventListener('click', () => removeModal());
+
+    document.body.appendChild(overlay);
+    document.body.appendChild(modal);
+
+    requestAnimationFrame(positionModal);
+    window.addEventListener('resize', positionModal);
+    window.visualViewport?.addEventListener('resize', positionModal);
+}
+
+/**
+ * 다른 프리셋의 토글 프리셋(켜짐/꺼짐 조합)을 가져오는 창. 가져오면 파일에 바로 저장한다.
+ * @param {{targetPrompts: {identifier: string, name: string}[]}} options
+ */
+function showTogglePresetMoveModal({ targetPrompts }) {
+    const activeName = getActivePresetName();
+    const existingPresetNames = getPresetNames();
+    const storage = getTogglePresetsStorage();
+    const listNames = (presetName) => Object.keys((Object.hasOwn(storage, presetName) && storage[presetName]) || {}).filter(n => n !== 'default');
+    // 토글 프리셋은 이름이 바뀌었거나 지워진 프리셋 밑에도 남아 있으므로 저장소의 이름을 기준으로 삼는다
+    const presetNames = Object.keys(storage).filter(name => name !== activeName && listNames(name).length > 0);
+    if (presetNames.length === 0) {
+        toastr.warning(L.togglePresetMoveNoSource);
+        return;
+    }
+    const existing = ['default', ...listNames(activeName)];
+
+    const overlay = document.createElement('div');
+    overlay.className = 'custom_preset_position_modal_overlay custom_preset_name_picker_overlay';
+
+    const modal = document.createElement('div');
+    modal.className = 'custom_preset_position_modal custom_preset_name_picker_modal custom_preset_bulk_toggle_modal';
+
+    let lastViewWidth = -1;
+    const positionModal = () => {
+        modal.style.top = Math.max(10, (window.innerHeight - modal.offsetHeight) / 2) + 'px';
+        const viewWidth = window.innerWidth;
+        if (viewWidth === lastViewWidth) return;
+        lastViewWidth = viewWidth;
+        modal.style.left = Math.max(10, (viewWidth - modal.offsetWidth) / 2) + 'px';
+    };
+
+    const removeModal = () => {
+        window.removeEventListener('resize', positionModal);
+        window.visualViewport?.removeEventListener('resize', positionModal);
+        overlay.remove();
+        modal.remove();
+    };
+
+    /** @type {Map<string, string>} 원본 identifier → 대상 identifier */
+    let mapping = new Map();
+    /** @type {Set<string>} 가져오기로 체크한 토글 프리셋 이름 */
+    let picked = new Set();
+
+    const title = document.createElement('h3');
+    title.textContent = L.togglePresetMoveTitle;
+    title.style.marginBottom = '8px';
+
+    const desc = document.createElement('p');
+    desc.textContent = L.togglePresetMoveDesc;
+    desc.style.marginBottom = '10px';
+    desc.style.opacity = '0.7';
+    desc.style.fontSize = '0.9em';
+
+    const presetSelect = document.createElement('select');
+    presetSelect.className = 'text_pole';
+    const placeholder = document.createElement('option');
+    placeholder.value = '';
+    placeholder.textContent = L.toggleMovePickPreset;
+    presetSelect.appendChild(placeholder);
+    for (const name of presetNames) {
+        const option = document.createElement('option');
+        option.value = name;
+        option.textContent = existingPresetNames.includes(name) ? name : L.togglePresetMoveGone(name);
+        presetSelect.appendChild(option);
+    }
+
+    const list = document.createElement('div');
+    list.className = 'custom_preset_group_member_list custom_preset_bulk_toggle_list';
+
+    const applyBtn = document.createElement('button');
+    applyBtn.type = 'button';
+    applyBtn.className = 'menu_button';
+
+    const updateApply = () => {
+        applyBtn.textContent = L.togglePresetMoveApply(picked.size);
+        applyBtn.disabled = picked.size === 0;
+        applyBtn.style.opacity = picked.size === 0 ? '0.5' : '';
+        requestAnimationFrame(positionModal);
+    };
+
+    const addLabel = (text) => {
+        const label = document.createElement('div');
+        label.className = 'custom_preset_group_pane_label';
+        label.textContent = text;
+        list.appendChild(label);
+    };
+
+    function renderList() {
+        list.innerHTML = '';
+        mapping = new Map();
+        picked = new Set();
+        const sourceName = presetSelect.value;
+        if (!sourceName) {
+            updateApply();
+            return;
+        }
+        const sourceSets = storage[sourceName];
+        const names = listNames(sourceName);
+        const importable = names.filter(name => !existing.includes(name));
+
+        // 1) 가져올 토글 프리셋 고르기
+        addLabel(L.togglePresetMoveListLabel);
+        for (const name of names) {
+            const taken = !importable.includes(name);
+            const states = Object.values(sourceSets[name] || {});
+            const on = states.filter(Boolean).length;
+
+            const row = document.createElement('label');
+            row.className = 'checkbox_label custom_preset_group_member';
+            const check = document.createElement('input');
+            check.type = 'checkbox';
+            check.checked = !taken;
+            check.disabled = taken;
+            if (!taken) picked.add(name);
+            check.addEventListener('change', () => {
+                if (check.checked) picked.add(name);
+                else picked.delete(name);
+                updateApply();
+            });
+            const nameSpan = document.createElement('span');
+            nameSpan.className = 'custom_preset_group_member_name';
+            nameSpan.textContent = name;
+            const info = document.createElement('span');
+            info.className = 'custom_preset_group_member_others';
+            info.textContent = taken ? L.togglePresetMoveExists : L.togglePresetMoveCounts(on, states.length - on);
+            row.appendChild(check);
+            row.appendChild(nameSpan);
+            row.appendChild(info);
+            list.appendChild(row);
+        }
+
+        if (importable.length === 0) {
+            updateApply();
+            return;
+        }
+
+        // 2) 프롬프트 짝짓기: 자동으로 맞은 것은 숨기고, 못 맞춘 것만 직접 고르게 한다
+        const ids = new Set(importable.flatMap(name => Object.keys(sourceSets[name] || {})));
+        const sourcePreset = existingPresetNames.includes(sourceName) ? getPresetByName(sourceName) : null;
+        const sourcePrompts = [];
+        for (const { prompt } of (sourcePreset ? getOrderedPrompts(sourcePreset) : [])) {
+            if (!ids.delete(prompt.identifier)) continue;
+            sourcePrompts.push({ identifier: prompt.identifier, name: prompt.name });
+        }
+        for (const id of ids) sourcePrompts.push({ identifier: id, name: '' });
+
+        mapping = matchPromptsForMove(sourcePrompts, targetPrompts);
+        const unmatched = sourcePrompts.filter(prompt => !mapping.has(prompt.identifier));
+
+        if (unmatched.length === 0) {
+            addLabel(L.togglePresetMoveAllMatched(sourcePrompts.length));
+            updateApply();
+            return;
+        }
+        addLabel(L.togglePresetMoveUnmatchedLabel(sourcePrompts.length - unmatched.length, unmatched.length));
+
+        for (const source of unmatched) {
+            const row = document.createElement('div');
+            row.className = 'custom_preset_move_row unmatched';
+
+            const head = document.createElement('div');
+            head.className = 'custom_preset_group_member';
+            const nameSpan = document.createElement('span');
+            nameSpan.className = 'custom_preset_group_member_name';
+            nameSpan.textContent = source.name || source.identifier;
+            const badge = document.createElement('span');
+            badge.className = 'custom_preset_group_member_others';
+            badge.textContent = importable
+                .filter(name => Object.hasOwn(sourceSets[name] || {}, source.identifier))
+                .map(name => `${name}: ${sourceSets[name][source.identifier] ? L.togglePresetMoveOn : L.togglePresetMoveOff}`)
+                .join(' · ');
+            head.appendChild(nameSpan);
+            head.appendChild(badge);
+
+            const targetSelect = document.createElement('select');
+            targetSelect.className = 'text_pole';
+            const skip = document.createElement('option');
+            skip.value = '';
+            skip.textContent = L.togglePresetMoveSkip;
+            targetSelect.appendChild(skip);
+            const usedTargets = new Set(mapping.values());
+            for (const target of targetPrompts) {
+                if (usedTargets.has(target.identifier)) continue;
+                const option = document.createElement('option');
+                option.value = target.identifier;
+                option.textContent = target.name;
+                targetSelect.appendChild(option);
+            }
+            targetSelect.addEventListener('change', () => {
+                if (targetSelect.value) mapping.set(source.identifier, targetSelect.value);
+                else mapping.delete(source.identifier);
+                row.classList.toggle('unmatched', !targetSelect.value);
+            });
+
+            row.appendChild(head);
+            row.appendChild(targetSelect);
+            list.appendChild(row);
+        }
+        updateApply();
+    }
+
+    presetSelect.addEventListener('change', renderList);
+
+    const btnRow = document.createElement('div');
+    btnRow.className = 'custom_preset_group_footer';
+
+    const cancelBtn = document.createElement('button');
+    cancelBtn.type = 'button';
+    cancelBtn.className = 'menu_button';
+    cancelBtn.textContent = L.cancel;
+    cancelBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        removeModal();
+    });
+
+    applyBtn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        if (picked.size === 0) return;
+        const sourceSets = storage[presetSelect.value];
+        const skipNames = [...existing, ...Object.keys(sourceSets).filter(name => !picked.has(name))];
+        const entries = mapTogglePresetsForMove(sourceSets, skipNames, mapping, new Set());
+        applyBtn.disabled = true;
+        try {
+            const imported = await importTogglePresets(activeName, entries);
+            removeModal();
+            toastr.success(L.toggleMovePresetsAdded(imported));
+        } catch (error) {
+            reportToggleStorageError(error);
+            applyBtn.disabled = false;
+        }
+    });
+
+    btnRow.appendChild(cancelBtn);
+    btnRow.appendChild(applyBtn);
+
+    modal.appendChild(title);
+    modal.appendChild(desc);
+    modal.appendChild(presetSelect);
     modal.appendChild(list);
     modal.appendChild(btnRow);
 
@@ -1385,7 +1724,7 @@ function showQuickToggleGroupModal() {
     moveBtn.innerHTML = `<i class="fa-solid fa-truck-moving"></i> ${L.toggleMoveButton}`;
     moveBtn.addEventListener('click', (e) => {
         e.stopPropagation();
-        showToggleMoveModal({
+        showToggleMoveChoice({
             targetPrompts: allPrompts.map(({ prompt }) => prompt),
             model,
             onDone: (touched) => {

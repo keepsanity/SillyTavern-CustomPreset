@@ -1,6 +1,10 @@
 // 토글 프리셋: 프롬프트 on/off 조합을 이름 붙여 저장하고 전환한다.
 // 같은 프리셋 안에서만 쓰이며, 조합은 사용자별 파일에 저장한다.
 import { promptManager } from '../../../openai.js';
+import { SlashCommand } from '../../../slash-commands/SlashCommand.js';
+import { ARGUMENT_TYPE, SlashCommandArgument } from '../../../slash-commands/SlashCommandArgument.js';
+import { SlashCommandEnumValue } from '../../../slash-commands/SlashCommandEnumValue.js';
+import { SlashCommandParser } from '../../../slash-commands/SlashCommandParser.js';
 import { GLOBAL_PROMPT_CHARACTER_ID } from './constants.js';
 import { getActivePresetName, getPresetByName } from './preset-utils.js';
 import { renderPromptList } from './prompt-list.js';
@@ -178,6 +182,53 @@ async function saveCurrentStateToTogglePreset() {
     toastr.success(L.togglePresetSaved(current === 'default' ? L.togglePresetDefault : current));
 }
 
+/**
+ * 다른 프리셋의 토글 프리셋을 지금 프리셋 기준으로 옮겨 적는다. 이름이 겹치는 것과 default는 건너뛴다.
+ * @param {Record<string, Record<string, boolean>>} sourcePresets - 원본 프리셋의 토글 프리셋들
+ * @param {string[]} existingNames - 지금 프리셋에 이미 있는 토글 프리셋 이름
+ * @param {Map<string, string>} idMap - 원본 identifier → 대상 identifier
+ * @param {Set<string>} targetIds - 지금 프리셋의 identifier 전체
+ * @returns {Record<string, Record<string, boolean>>}
+ */
+export function mapTogglePresetsForMove(sourcePresets, existingNames, idMap, targetIds) {
+    const result = {};
+    for (const name of Object.keys(sourcePresets || {})) {
+        if (name === 'default' || existingNames.includes(name)) continue;
+        const snapshot = sourcePresets[name];
+        if (!snapshot || typeof snapshot !== 'object') continue;
+        const mapped = {};
+        for (const sourceId of Object.keys(snapshot)) {
+            const targetId = idMap.get(sourceId) || (targetIds.has(sourceId) ? sourceId : '');
+            if (targetId) mapped[targetId] = !!snapshot[sourceId];
+        }
+        Object.defineProperty(result, name, { value: mapped, enumerable: true, writable: true, configurable: true });
+    }
+    return result;
+}
+
+/**
+ * 옮겨 적은 토글 프리셋을 지금 프리셋에 추가한다. 이미 있는 이름은 덮어쓰지 않는다.
+ * @param {string} presetName
+ * @param {Record<string, Record<string, boolean>>} entries
+ * @returns {Promise<number>} 추가된 개수
+ */
+export async function importTogglePresets(presetName, entries) {
+    if (!presetName) return 0;
+    await getTogglePresetsForPreset(presetName);
+    let added = 0;
+    await updateTogglePresets(storage => {
+        for (const name of Object.keys(entries)) {
+            if (Object.hasOwn(storage[presetName], name)) continue;
+            Object.defineProperty(storage[presetName], name, {
+                value: entries[name], enumerable: true, writable: true, configurable: true,
+            });
+            added++;
+        }
+    });
+    await populateTogglePresetSelect(presetName);
+    return added;
+}
+
 // ========== Toggle Preset UI ==========
 
 let populateRequest = 0;
@@ -218,7 +269,10 @@ async function onTogglePresetSelectChange() {
     if (!select) return;
     const presetName = getActivePresetName();
     if (!presetName) return;
-    const toggleName = select.value;
+    await switchTogglePreset(presetName, select.value);
+}
+
+async function switchTogglePreset(presetName, toggleName) {
     const presets = await getTogglePresetsForPreset(presetName);
     if (getActivePresetName() !== presetName) return;
     setActiveTogglePresetName(presetName, toggleName);
@@ -231,6 +285,58 @@ async function onTogglePresetSelectChange() {
     if (panelSelect) {
         renderPromptList(getPresetByName(panelSelect.value));
     }
+}
+
+// ========== Slash Command ==========
+
+function listTogglePresetNames(presetName) {
+    const storage = getTogglePresetsStorage();
+    const names = Object.hasOwn(storage, presetName) ? Object.keys(storage[presetName]) : [];
+    return ['default', ...names.filter(name => name !== 'default').sort()];
+}
+
+async function runTogglePresetCommand(_args, value) {
+    const presetName = getActivePresetName();
+    if (!presetName) return '';
+    const wanted = String(value ?? '').trim();
+    if (!wanted) return getActiveTogglePresetName(presetName);
+    if (getFeatureSettings().showTogglePresetFeature === false) {
+        toastr.warning(L.togglePresetCmdDisabled);
+        return '';
+    }
+    try {
+        await getTogglePresetsForPreset(presetName);
+        const names = listTogglePresetNames(presetName);
+        const loose = names.filter(name => name.toLowerCase() === wanted.toLowerCase());
+        const target = names.includes(wanted) ? wanted : (loose.length === 1 ? loose[0] : '');
+        if (!target) {
+            toastr.warning(L.togglePresetCmdNotFound(wanted));
+            return '';
+        }
+        await switchTogglePreset(presetName, target);
+        await populateTogglePresetSelect(presetName);
+        return target;
+    } catch (error) {
+        reportToggleStorageError(error);
+        return '';
+    }
+}
+
+export function registerTogglePresetCommand() {
+    SlashCommandParser.addCommandObject(SlashCommand.fromProps({
+        name: 'togglepreset',
+        callback: runTogglePresetCommand,
+        returns: L.togglePresetCmdReturns,
+        unnamedArgumentList: [
+            SlashCommandArgument.fromProps({
+                description: L.togglePresetCmdArg,
+                typeList: [ARGUMENT_TYPE.STRING],
+                isRequired: false,
+                enumProvider: () => listTogglePresetNames(getActivePresetName()).map(name => new SlashCommandEnumValue(name)),
+            }),
+        ],
+        helpString: L.togglePresetCmdHelp,
+    }));
 }
 
 function handleToggleAction(action) {

@@ -15,7 +15,7 @@ import { initToggleStorage } from './toggle-storage.js';
 import { getActivePresetName } from './preset-utils.js';
 import { ensureKeywordTriggerPatch } from './keyword-trigger.js';
 import { ensureQuickToggleCollapseButton, ensureQuickTogglePopupControls, renderQuickToggleButtons } from './quick-toggle.js';
-import { populateTogglePresetSelect, reapplyActiveTogglePreset } from './toggle-preset.js';
+import { populateTogglePresetSelect, reapplyActiveTogglePreset, registerTogglePresetCommand } from './toggle-preset.js';
 import { applyLinkedPresetForChat, createLinkedPresetMenuItem } from './linked-preset.js';
 import { ensureCodeBlockCaptureButtons, hideCaptureMenu, hideSelectionCaptureButton } from './capture.js';
 import { bindInterceptListeners, createPromptInterceptMenuItem, observePromptManagerHeader, updatePromptInterceptMenuState } from './preview-intercept.js';
@@ -81,6 +81,7 @@ async function init() {
     populateTogglePresetSelect(getActivePresetName());
     // 재시작 시 커넥션/프리셋 재적용으로 토글이 프리셋 원본으로 덮여쓰이는 경우 대비
     reapplyActiveTogglePreset(getActivePresetName());
+    registerTogglePresetCommand();
 
     eventSource.on(event_types.OAI_PRESET_CHANGED_AFTER, () => {
         if (isCustomizerPanelOpen()) populatePresetSelect();

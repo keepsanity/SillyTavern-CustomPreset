@@ -1541,6 +1541,31 @@
     opacity: 0.8;
 }
 
+.custom_preset_move_choice_modal .menu_button.custom_preset_move_choice_btn {
+    display: flex;
+    justify-content: flex-start;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 3px;
+    width: 100%;
+    box-sizing: border-box;
+    margin: 0 0 8px;
+    padding: 10px 12px;
+    text-align: left;
+    white-space: normal;
+}
+
+.custom_preset_move_choice_modal .custom_preset_move_choice_btn > span,
+.custom_preset_move_choice_modal .custom_preset_move_choice_btn > small {
+    display: block;
+    width: 100%;
+    text-align: left;
+}
+
+.custom_preset_move_choice_btn > small {
+    opacity: 0.7;
+}
+
 /* ----- 스냅샷 창의 상태/버튼 줄 ----- */
 .custom_preset_snapshot_row {
     display: flex;
