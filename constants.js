@@ -41,6 +41,7 @@ export const FEATURE_DEFAULTS = {
     showQuickPromptToggleCollapseFeature: true,
     // 그룹 관리 UI와 고급 문법 안내만 가린다. 이미 만들어진 그룹 버튼은 이 값과 무관하게 동작한다.
     showQuickToggleGroupFeature: false,
+    showPresetSnapshotFeature: true,
     quickPromptToggleBarCollapsed: false,
     showPromptPositionFeature: true,
     // 프롬프트 편집창의 단어검색 버튼

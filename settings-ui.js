@@ -142,6 +142,29 @@ export function createExtensionSettingsMenu() {
         loadQuickToggleFormForPrompt(document.getElementById('completion_prompt_manager_popup_entry_form_save')?.dataset.pmPrompt);
     });
 
+    const rowSnapshot = document.createElement('label');
+    rowSnapshot.className = 'checkbox_label';
+    rowSnapshot.setAttribute('for', 'custom_preset_show_snapshot_feature');
+    const snapshotFeature = document.createElement('input');
+    snapshotFeature.id = 'custom_preset_show_snapshot_feature';
+    snapshotFeature.type = 'checkbox';
+    snapshotFeature.className = 'extension_enabled';
+    snapshotFeature.checked = settings.showPresetSnapshotFeature !== false;
+    const textSnapshot = document.createElement('span');
+    textSnapshot.innerHTML = `<strong>${L.enableSnapshot}</strong>`;
+    rowSnapshot.appendChild(snapshotFeature);
+    rowSnapshot.appendChild(textSnapshot);
+
+    const noteSnapshot = document.createElement('small');
+    noteSnapshot.className = 'notes';
+    noteSnapshot.textContent = L.enableSnapshotNote;
+
+    snapshotFeature.addEventListener('change', () => {
+        settings.showPresetSnapshotFeature = !!snapshotFeature.checked;
+        saveFeatureSettings();
+        applyFeatureVisibility();
+    });
+
     const row4 = document.createElement('label');
     row4.className = 'checkbox_label';
     row4.setAttribute('for', 'custom_preset_show_position_feature');
@@ -518,6 +541,8 @@ export function createExtensionSettingsMenu() {
     drawerContent.appendChild(note3);
     drawerContent.appendChild(rowGroup);
     drawerContent.appendChild(noteGroup);
+    drawerContent.appendChild(rowSnapshot);
+    drawerContent.appendChild(noteSnapshot);
     drawerContent.appendChild(row4);
     drawerContent.appendChild(note4);
     drawerContent.appendChild(rowSearch);
@@ -622,7 +647,17 @@ export function applyFeatureVisibility() {
 
     const toggleGroupSection = document.getElementById('custom_preset_toggle_group_section');
     if (toggleGroupSection) {
-        toggleGroupSection.style.display = isQuickToggleGroupFeatureEnabled() ? '' : 'none';
+        // 토글 관리와 스냅샷 버튼이 한 줄을 같이 쓴다. 둘 다 꺼졌을 때만 줄을 숨긴다.
+        const showManage = isQuickToggleGroupFeatureEnabled();
+        const showSnapshot = settings.showPresetSnapshotFeature !== false;
+        toggleGroupSection.style.display = showManage || showSnapshot ? '' : 'none';
+        const manageBtn = document.getElementById('custom_preset_toggle_group_manage_btn');
+        if (manageBtn) manageBtn.style.display = showManage ? '' : 'none';
+        const snapshotBtn = document.getElementById('custom_preset_snapshot_btn');
+        if (snapshotBtn) {
+            snapshotBtn.style.display = showSnapshot ? '' : 'none';
+            snapshotBtn.style.flex = showManage ? '' : '1 1 auto';
+        }
     }
 
     const linkedPresetMenuItem = document.getElementById('custom_preset_linked_preset_menu_item');

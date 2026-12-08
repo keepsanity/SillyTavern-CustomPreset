@@ -3,7 +3,8 @@
 // 그룹 설정은 프리셋 안에 저장되므로 프리셋을 공유하면 같이 따라간다.
 import { promptManager } from '../../../openai.js';
 import { GLOBAL_PROMPT_CHARACTER_ID, QUICK_TOGGLE_ENABLED_KEY, QUICK_TOGGLE_FOLDER_SEPARATOR, QUICK_TOGGLE_GROUP_SEPARATOR, QUICK_TOGGLE_NAME_KEY, QUICK_TOGGLE_SET_SEPARATOR } from './constants.js';
-import { getActivePromptManagerPreset, getOrderedPrompts } from './preset-utils.js';
+import { showPresetSnapshotModal } from './preset-snapshot.js';
+import { getActivePresetName, getActivePromptManagerPreset, getOrderedPrompts, getPresetByName, getPresetNames } from './preset-utils.js';
 import { getFeatureSettings, saveFeatureSettings } from './settings-store.js';
 import { matchesSearch, saveActivePreset } from './shared.js';
 import { L } from './translations.js';
@@ -867,6 +868,261 @@ function showBulkIndividualToggleModal({ prompts, model, onDone }) {
     window.visualViewport?.addEventListener('resize', positionModal);
 }
 
+/**
+ * 다른 프리셋의 프롬프트를 지금 프리셋의 프롬프트와 자동으로 짝짓는다.
+ * identifier가 같으면 우선 연결하고, 남은 것은 이름이 같은 것끼리 순서대로 연결한다.
+ * @param {{identifier: string, name: string}[]} sourcePrompts
+ * @param {{identifier: string, name: string}[]} targetPrompts
+ * @returns {Map<string, string>} 원본 identifier → 대상 identifier
+ */
+function matchPromptsForMove(sourcePrompts, targetPrompts) {
+    const mapping = new Map();
+    const used = new Set();
+    const targetIds = new Set(targetPrompts.map(prompt => prompt.identifier));
+
+    for (const source of sourcePrompts) {
+        if (!targetIds.has(source.identifier)) continue;
+        mapping.set(source.identifier, source.identifier);
+        used.add(source.identifier);
+    }
+
+    const normalize = (name) => String(name || '').trim();
+    for (const source of sourcePrompts) {
+        if (mapping.has(source.identifier)) continue;
+        const name = normalize(source.name);
+        if (!name) continue;
+        const target = targetPrompts.find(prompt => !used.has(prompt.identifier) && normalize(prompt.name) === name);
+        if (!target) continue;
+        mapping.set(source.identifier, target.identifier);
+        used.add(target.identifier);
+    }
+    return mapping;
+}
+
+/**
+ * 원본 프리셋의 토글 구성을 짝지은 프롬프트에 옮겨 넣는다. 기존 토글은 지우지 않고 추가만 한다.
+ * @param {Map<string, Set<string>>} model - 편집 중인 지금 프리셋의 모델
+ * @param {Map<string, Set<string>>} sourceModel - 원본 프리셋의 모델
+ * @param {Map<string, string>} mapping - 원본 identifier → 대상 identifier
+ * @returns {string[]} 프롬프트가 새로 들어간 토글 키 (중복 없음)
+ */
+function applyToggleMove(model, sourceModel, mapping) {
+    const touched = [];
+    for (const [key, sourceMembers] of sourceModel) {
+        for (const sourceId of sourceMembers) {
+            const targetId = mapping.get(sourceId);
+            if (!targetId) continue;
+            if (!model.has(key)) model.set(key, new Set());
+            const members = model.get(key);
+            if (members.has(targetId)) continue;
+            members.add(targetId);
+            if (!touched.includes(key)) touched.push(key);
+        }
+    }
+    return touched;
+}
+
+/**
+ * 다른 프리셋의 토글을 가져오는 창. 결과는 토글 관리창의 편집 모델에만 들어간다.
+ * @param {{targetPrompts: object[], model: Map<string, Set<string>>, onDone: (touched: string[]) => void}} options
+ */
+function showToggleMoveModal({ targetPrompts, model, onDone }) {
+    const activeName = getActivePresetName();
+    const presetNames = getPresetNames().filter(name => name !== activeName);
+    if (presetNames.length === 0) {
+        toastr.warning(L.toggleMoveNoOtherPresets);
+        return;
+    }
+
+    const overlay = document.createElement('div');
+    overlay.className = 'custom_preset_position_modal_overlay custom_preset_name_picker_overlay';
+
+    const modal = document.createElement('div');
+    modal.className = 'custom_preset_position_modal custom_preset_name_picker_modal custom_preset_bulk_toggle_modal';
+
+    let lastViewWidth = -1;
+    const positionModal = () => {
+        modal.style.top = Math.max(10, (window.innerHeight - modal.offsetHeight) / 2) + 'px';
+        const viewWidth = window.innerWidth;
+        if (viewWidth === lastViewWidth) return;
+        lastViewWidth = viewWidth;
+        modal.style.left = Math.max(10, (viewWidth - modal.offsetWidth) / 2) + 'px';
+    };
+
+    const removeModal = () => {
+        window.removeEventListener('resize', positionModal);
+        window.visualViewport?.removeEventListener('resize', positionModal);
+        overlay.remove();
+        modal.remove();
+    };
+
+    let sourceModel = new Map();
+    /** @type {Map<string, string>} 원본 identifier → 대상 identifier */
+    let mapping = new Map();
+
+    const title = document.createElement('h3');
+    title.textContent = L.toggleMoveTitle;
+    title.style.marginBottom = '8px';
+
+    const desc = document.createElement('p');
+    desc.textContent = L.toggleMoveDesc;
+    desc.style.marginBottom = '10px';
+    desc.style.opacity = '0.7';
+    desc.style.fontSize = '0.9em';
+
+    const presetSelect = document.createElement('select');
+    presetSelect.className = 'text_pole';
+    const placeholder = document.createElement('option');
+    placeholder.value = '';
+    placeholder.textContent = L.toggleMovePickPreset;
+    presetSelect.appendChild(placeholder);
+    for (const name of presetNames) {
+        const option = document.createElement('option');
+        option.value = name;
+        option.textContent = name;
+        presetSelect.appendChild(option);
+    }
+
+    const status = document.createElement('div');
+    status.className = 'custom_preset_group_pane_label';
+
+    const list = document.createElement('div');
+    list.className = 'custom_preset_group_member_list custom_preset_bulk_toggle_list';
+
+    const applyBtn = document.createElement('button');
+    applyBtn.type = 'button';
+    applyBtn.className = 'menu_button';
+
+    const updateStatus = (total) => {
+        status.textContent = total > 0 ? L.toggleMoveStatus(total, mapping.size) : '';
+        applyBtn.textContent = L.toggleMoveApply(mapping.size);
+        applyBtn.disabled = mapping.size === 0;
+        applyBtn.style.opacity = mapping.size === 0 ? '0.5' : '';
+        requestAnimationFrame(positionModal);
+    };
+
+    function renderList() {
+        list.innerHTML = '';
+        const sourcePreset = presetSelect.value ? getPresetByName(presetSelect.value) : null;
+        if (!sourcePreset) {
+            sourceModel = new Map();
+            mapping = new Map();
+            updateStatus(0);
+            return;
+        }
+
+        sourceModel = buildQuickToggleGroupModel(sourcePreset);
+        const sourcePrompts = getOrderedPrompts(sourcePreset)
+            .map(({ prompt }) => prompt)
+            .filter(prompt => getMembershipFromModel(sourceModel, prompt.identifier).length > 0);
+
+        if (sourcePrompts.length === 0) {
+            const empty = document.createElement('div');
+            empty.className = 'custom_preset_empty_message';
+            empty.textContent = L.toggleMoveNoToggles;
+            list.appendChild(empty);
+            mapping = new Map();
+            updateStatus(0);
+            return;
+        }
+
+        mapping = matchPromptsForMove(sourcePrompts, targetPrompts);
+
+        for (const source of sourcePrompts) {
+            const row = document.createElement('div');
+            row.className = 'custom_preset_move_row';
+
+            const head = document.createElement('div');
+            head.className = 'custom_preset_group_member';
+
+            const nameSpan = document.createElement('span');
+            nameSpan.className = 'custom_preset_group_member_name';
+            nameSpan.textContent = source.name;
+
+            const badge = document.createElement('span');
+            badge.className = 'custom_preset_group_member_others';
+            badge.textContent = getMembershipFromModel(sourceModel, source.identifier).map(n => parseGroupKey(n).label).join(', ');
+
+            head.appendChild(nameSpan);
+            head.appendChild(badge);
+
+            const targetSelect = document.createElement('select');
+            targetSelect.className = 'text_pole';
+            const skip = document.createElement('option');
+            skip.value = '';
+            skip.textContent = L.toggleMoveSkip;
+            targetSelect.appendChild(skip);
+            for (const target of targetPrompts) {
+                const option = document.createElement('option');
+                option.value = target.identifier;
+                option.textContent = target.name;
+                targetSelect.appendChild(option);
+            }
+            targetSelect.value = mapping.get(source.identifier) || '';
+            row.classList.toggle('unmatched', !targetSelect.value);
+            targetSelect.addEventListener('change', () => {
+                if (targetSelect.value) mapping.set(source.identifier, targetSelect.value);
+                else mapping.delete(source.identifier);
+                row.classList.toggle('unmatched', !targetSelect.value);
+                updateStatus(sourcePrompts.length);
+            });
+
+            row.appendChild(head);
+            row.appendChild(targetSelect);
+            list.appendChild(row);
+        }
+        updateStatus(sourcePrompts.length);
+    }
+
+    presetSelect.addEventListener('change', renderList);
+
+    const btnRow = document.createElement('div');
+    btnRow.className = 'custom_preset_group_footer';
+
+    const cancelBtn = document.createElement('button');
+    cancelBtn.type = 'button';
+    cancelBtn.className = 'menu_button';
+    cancelBtn.textContent = L.cancel;
+    cancelBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        removeModal();
+    });
+
+    applyBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (mapping.size === 0) return;
+        const touched = applyToggleMove(model, sourceModel, mapping);
+        removeModal();
+        onDone(touched);
+    });
+
+    btnRow.appendChild(cancelBtn);
+    btnRow.appendChild(applyBtn);
+
+    modal.appendChild(title);
+    modal.appendChild(desc);
+    modal.appendChild(presetSelect);
+    modal.appendChild(status);
+    modal.appendChild(list);
+    modal.appendChild(btnRow);
+
+    renderList();
+
+    const stopAll = (e) => e.stopPropagation();
+    for (const evt of ['click', 'mousedown', 'mouseup', 'pointerdown', 'pointerup', 'touchstart', 'touchend']) {
+        modal.addEventListener(evt, stopAll);
+        overlay.addEventListener(evt, stopAll);
+    }
+    overlay.addEventListener('click', () => removeModal());
+
+    document.body.appendChild(overlay);
+    document.body.appendChild(modal);
+
+    requestAnimationFrame(positionModal);
+    window.addEventListener('resize', positionModal);
+    window.visualViewport?.addEventListener('resize', positionModal);
+}
+
 function showQuickToggleGroupModal() {
     const preset = getActivePromptManagerPreset();
     const allPrompts = getOrderedPrompts(preset);
@@ -1123,6 +1379,28 @@ function showQuickToggleGroupModal() {
         });
     });
 
+    const moveBtn = document.createElement('button');
+    moveBtn.type = 'button';
+    moveBtn.className = 'menu_button';
+    moveBtn.innerHTML = `<i class="fa-solid fa-truck-moving"></i> ${L.toggleMoveButton}`;
+    moveBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        showToggleMoveModal({
+            targetPrompts: allPrompts.map(({ prompt }) => prompt),
+            model,
+            onDone: (touched) => {
+                if (touched.length === 0) {
+                    toastr.info(L.toggleMoveNothing);
+                    return;
+                }
+                selectedGroup = touched[0];
+                renderGroups();
+                renderMembers();
+                toastr.info(L.toggleMoveAdded(touched.length));
+            },
+        });
+    });
+
     const renameBtn = document.createElement('button');
     renameBtn.type = 'button';
     renameBtn.className = 'menu_button';
@@ -1215,6 +1493,7 @@ function showQuickToggleGroupModal() {
 
     groupActions.appendChild(addBtn);
     groupActions.appendChild(bulkBtn);
+    groupActions.appendChild(moveBtn);
     groupActions.appendChild(renameBtn);
     groupActions.appendChild(setBtn);
     groupActions.appendChild(folderBtn);
@@ -1309,7 +1588,15 @@ export function createQuickToggleGroupUI() {
     manageBtn.title = L.toggleGroupManageTitle;
     manageBtn.addEventListener('click', showQuickToggleGroupModal);
 
+    const snapshotBtn = document.createElement('button');
+    snapshotBtn.type = 'button';
+    snapshotBtn.id = 'custom_preset_snapshot_btn';
+    snapshotBtn.className = 'menu_button';
+    snapshotBtn.innerHTML = `<i class="fa-solid fa-camera"></i> ${L.snapshotButton}`;
+    snapshotBtn.addEventListener('click', showPresetSnapshotModal);
+
     section.appendChild(manageBtn);
+    section.appendChild(snapshotBtn);
     return section;
 }
 

@@ -454,17 +454,30 @@
 
 /* Toggle Group Section - 라벨 + 버튼을 한 줄에 */
 #custom_preset_toggle_group_section {
+    display: flex;
+    gap: 6px;
     margin-bottom: 10px;
 }
 
-#custom_preset_toggle_group_manage_btn {
+#custom_preset_toggle_group_manage_btn,
+#custom_preset_snapshot_btn {
     flex-direction: row;
     justify-content: center;
     white-space: nowrap;
-    width: 100%;
     box-sizing: border-box;
     gap: 6px;
     margin: 0;
+}
+
+/* 토글 관리가 남는 폭을 다 쓰고, 스냅샷은 글자 폭만큼만 */
+#custom_preset_toggle_group_manage_btn {
+    flex: 1 1 auto;
+    width: auto;
+}
+
+#custom_preset_snapshot_btn {
+    flex: 0 0 auto;
+    width: auto;
 }
 
 /* Toggle Group Manager Modal */
@@ -1499,4 +1512,65 @@
     max-height: none;
     overflow-y: auto;
     overflow-x: hidden;
+}
+
+/* ----- 토글 이사 창: 원본 프롬프트 한 줄 + 연결할 프롬프트 선택 ----- */
+.custom_preset_move_row {
+    padding: 4px 0 6px;
+    border-bottom: 1px solid var(--SmartThemeBorderColor);
+}
+
+.custom_preset_move_row:last-child {
+    border-bottom: none;
+}
+
+.custom_preset_move_row > .custom_preset_group_member {
+    cursor: default;
+}
+
+.custom_preset_move_row > select.text_pole,
+.custom_preset_bulk_toggle_modal > select.text_pole {
+    width: 100%;
+    box-sizing: border-box;
+    margin: 0;
+}
+
+/* 짝을 못 찾은 줄은 눈에 띄게 */
+.custom_preset_move_row.unmatched > select.text_pole {
+    border-color: var(--SmartThemeQuoteColor);
+    opacity: 0.8;
+}
+
+/* ----- 스냅샷 창의 상태/버튼 줄 ----- */
+.custom_preset_snapshot_row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    flex: 0 0 auto;
+    margin-top: 10px;
+}
+
+.custom_preset_snapshot_status {
+    flex: 1 1 100%;
+    min-width: 0;
+}
+
+.custom_preset_snapshot_preset_name {
+    font-weight: bold;
+    overflow-wrap: anywhere;
+}
+
+.custom_preset_snapshot_row .menu_button {
+    flex-direction: row;
+    white-space: nowrap;
+    width: auto;
+    gap: 5px;
+    margin: 0;
+}
+
+.custom_preset_snapshot_modal {
+    max-width: 420px;
+    width: calc(100% - 20px);
+    box-sizing: border-box;
 }
