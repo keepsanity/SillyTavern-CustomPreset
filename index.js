@@ -15,7 +15,7 @@ import { initToggleStorage } from './toggle-storage.js';
 import { getActivePresetName } from './preset-utils.js';
 import { ensureKeywordTriggerPatch } from './keyword-trigger.js';
 import { ensureQuickToggleCollapseButton, ensureQuickTogglePopupControls, renderQuickToggleButtons } from './quick-toggle.js';
-import { populateTogglePresetSelect, reapplyActiveTogglePreset, registerTogglePresetCommand } from './toggle-preset.js';
+import { followPresetDuplicate, initPresetTracking, onPresetDeleted, onPresetRenamed, populateTogglePresetSelect, reapplyActiveTogglePreset, registerTogglePresetCommand } from './toggle-preset.js';
 import { applyLinkedPresetForChat, createLinkedPresetMenuItem } from './linked-preset.js';
 import { ensureCodeBlockCaptureButtons, hideCaptureMenu, hideSelectionCaptureButton } from './capture.js';
 import { bindInterceptListeners, createPromptInterceptMenuItem, observePromptManagerHeader, updatePromptInterceptMenuState } from './preview-intercept.js';
@@ -82,14 +82,29 @@ async function init() {
     // 재시작 시 커넥션/프리셋 재적용으로 토글이 프리셋 원본으로 덮여쓰이는 경우 대비
     reapplyActiveTogglePreset(getActivePresetName());
     registerTogglePresetCommand();
+    initPresetTracking();
 
-    eventSource.on(event_types.OAI_PRESET_CHANGED_AFTER, () => {
+    eventSource.on(event_types.OAI_PRESET_CHANGED_AFTER, async () => {
         if (isCustomizerPanelOpen()) populatePresetSelect();
         const presetName = getActivePresetName();
+        // 복제로 새로 생긴 프리셋이면 원본의 토글 프리셋을 먼저 복사해 둔다
+        await followPresetDuplicate(presetName);
         populateTogglePresetSelect(presetName);
         reapplyActiveTogglePreset(presetName);
         renderQuickToggleButtons();
     });
+
+    // 토글 프리셋은 프리셋 이름으로 저장되므로 이름 변경·삭제를 따라간다 (구버전 ST에는 이벤트가 없다)
+    if (event_types.PRESET_RENAMED) {
+        eventSource.on(event_types.PRESET_RENAMED, (data) => {
+            if (data?.apiId === 'openai') onPresetRenamed(data.oldName, data.newName);
+        });
+    }
+    if (event_types.PRESET_DELETED) {
+        eventSource.on(event_types.PRESET_DELETED, (data) => {
+            if (data?.apiId === 'openai') onPresetDeleted(data.name);
+        });
+    }
 
     eventSource.on(event_types.CHAT_CHANGED, () => {
         renderQuickToggleButtons();

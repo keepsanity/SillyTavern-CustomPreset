@@ -1541,6 +1541,38 @@
     opacity: 0.8;
 }
 
+/* ----- 토글 프리셋 이사: 켜짐/꺼짐 목록 ----- */
+.custom_preset_tpmove_row {
+    border-left: 3px solid transparent;
+}
+
+.custom_preset_tpmove_row.unmatched {
+    border-left-color: var(--SmartThemeQuoteColor);
+    background-color: rgba(255, 255, 255, 0.05);
+}
+
+.custom_preset_tpmove_row.off > .custom_preset_group_member_name,
+.custom_preset_tpmove_row.off > .custom_preset_tpmove_icon {
+    opacity: 0.45;
+}
+
+.custom_preset_tpmove_icon {
+    flex: 0 0 auto;
+    font-size: 1.2em;
+}
+
+.custom_preset_tpmove_note {
+    padding: 2px 5px 6px;
+    font-size: 0.85em;
+    opacity: 0.75;
+}
+
+.custom_preset_bulk_toggle_list select.custom_preset_tpmove_view {
+    width: 100%;
+    box-sizing: border-box;
+    margin: 0 0 6px;
+}
+
 .custom_preset_move_choice_modal .menu_button.custom_preset_move_choice_btn {
     display: flex;
     justify-content: flex-start;

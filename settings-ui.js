@@ -9,6 +9,7 @@ import { loadQuickToggleFormForPrompt } from './prompt-popup.js';
 import { ensurePromptSearchControls } from './prompt-search.js';
 import { isQuickToggleGroupFeatureEnabled, renderQuickToggleButtons } from './quick-toggle.js';
 import { getFeatureSettings, saveFeatureSettings } from './settings-store.js';
+import { showTogglePresetCleanupModal } from './toggle-preset.js';
 import { L } from './translations.js';
 
 export function createExtensionSettingsMenu() {
@@ -227,6 +228,12 @@ export function createExtensionSettingsMenu() {
     const note5 = document.createElement('small');
     note5.className = 'notes';
     note5.textContent = L.enableTogglePresetNote;
+
+    const cleanupBtn = document.createElement('div');
+    cleanupBtn.className = 'menu_button menu_button_icon';
+    cleanupBtn.innerHTML = '<i class="fa-solid fa-broom"></i>';
+    cleanupBtn.append(' ' + L.togglePresetCleanupButton);
+    cleanupBtn.addEventListener('click', () => showTogglePresetCleanupModal());
 
     toggleTogglePreset.addEventListener('change', () => {
         settings.showTogglePresetFeature = !!toggleTogglePreset.checked;
@@ -549,6 +556,7 @@ export function createExtensionSettingsMenu() {
     drawerContent.appendChild(noteSearch);
     drawerContent.appendChild(row5);
     drawerContent.appendChild(note5);
+    drawerContent.appendChild(cleanupBtn);
     drawerContent.appendChild(row6);
     drawerContent.appendChild(note6);
     drawerContent.appendChild(row7);

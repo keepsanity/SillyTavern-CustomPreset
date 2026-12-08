@@ -6,7 +6,7 @@ import { ARGUMENT_TYPE, SlashCommandArgument } from '../../../slash-commands/Sla
 import { SlashCommandEnumValue } from '../../../slash-commands/SlashCommandEnumValue.js';
 import { SlashCommandParser } from '../../../slash-commands/SlashCommandParser.js';
 import { GLOBAL_PROMPT_CHARACTER_ID } from './constants.js';
-import { getActivePresetName, getPresetByName } from './preset-utils.js';
+import { getActivePresetName, getPresetByName, getPresetNames } from './preset-utils.js';
 import { renderPromptList } from './prompt-list.js';
 import { renderQuickToggleButtons } from './quick-toggle.js';
 import { getFeatureSettings, saveFeatureSettings } from './settings-store.js';
@@ -227,6 +227,276 @@ export async function importTogglePresets(presetName, entries) {
     });
     await populateTogglePresetSelect(presetName);
     return added;
+}
+
+// ========== Preset Rename / Delete ==========
+
+/**
+ * 프리셋 이름이 바뀌면 그 밑의 토글 프리셋을 새 이름으로 옮긴다. 새 이름에 이미 있는 조합은 덮어쓰지 않는다.
+ * @param {Record<string, Record<string, object>>} storage
+ * @param {string} oldName
+ * @param {string} newName
+ * @returns {boolean} 옮겼는지 여부
+ */
+export function moveTogglePresetEntry(storage, oldName, newName) {
+    if (!oldName || !newName || oldName === newName || !Object.hasOwn(storage, oldName)) return false;
+    const merged = Object.hasOwn(storage, newName) ? storage[newName] : {};
+    for (const key of Object.keys(storage[oldName])) {
+        // 새 이름 밑의 default는 방금 자동으로 생긴 것이므로 원래 것을 우선한다
+        if (key !== 'default' && Object.hasOwn(merged, key)) continue;
+        Object.defineProperty(merged, key, {
+            value: storage[oldName][key], enumerable: true, writable: true, configurable: true,
+        });
+    }
+    Object.defineProperty(storage, newName, { value: merged, enumerable: true, writable: true, configurable: true });
+    delete storage[oldName];
+    return true;
+}
+
+function moveActiveTogglePresetTracker(oldName, newName) {
+    const tracker = getActiveTogglePresetTracker();
+    if (!Object.hasOwn(tracker, oldName)) return;
+    if (newName) tracker[newName] = tracker[oldName];
+    delete tracker[oldName];
+    saveFeatureSettings();
+}
+
+export async function onPresetRenamed(oldName, newName) {
+    if (lastActivePreset === oldName) lastActivePreset = newName;
+    knownPresetNames = new Set(getPresetNames());
+    try {
+        if (!Object.hasOwn(getTogglePresetsStorage(), oldName)) return;
+        await updateTogglePresets(storage => { moveTogglePresetEntry(storage, oldName, newName); });
+        moveActiveTogglePresetTracker(oldName, newName);
+        await populateTogglePresetSelect(getActivePresetName());
+    } catch (error) {
+        reportToggleStorageError(error);
+    }
+}
+
+export async function onPresetDeleted(name) {
+    try {
+        // 삭제가 실패했거나 같은 이름으로 다시 생긴 경우에는 지우지 않는다
+        if (!name || getPresetNames().includes(name)) return;
+        moveActiveTogglePresetTracker(name, '');
+        if (!Object.hasOwn(getTogglePresetsStorage(), name)) return;
+        await updateTogglePresets(storage => { delete storage[name]; });
+    } catch (error) {
+        reportToggleStorageError(error);
+    }
+}
+
+// ========== Preset Duplicate ==========
+
+let knownPresetNames = new Set();
+let lastActivePreset = '';
+
+export function initPresetTracking() {
+    knownPresetNames = new Set(getPresetNames());
+    lastActivePreset = getActivePresetName() || '';
+}
+
+/**
+ * 두 프리셋의 프롬프트 ID가 거의 같으면 한쪽이 다른 쪽의 복제본이라고 본다.
+ * @param {{prompts?: {identifier: string}[]}|null} a
+ * @param {{prompts?: {identifier: string}[]}|null} b
+ * @returns {boolean}
+ */
+export function isLikelyDuplicatePreset(a, b) {
+    const idsA = new Set((a?.prompts || []).map(prompt => prompt?.identifier).filter(Boolean));
+    const idsB = new Set((b?.prompts || []).map(prompt => prompt?.identifier).filter(Boolean));
+    if (idsA.size === 0 || idsB.size === 0) return false;
+    let shared = 0;
+    for (const id of idsA) if (idsB.has(id)) shared++;
+    return shared >= Math.max(idsA.size, idsB.size) * 0.8;
+}
+
+/**
+ * 프리셋이 바뀔 때마다 부른다. 방금 새로 생긴 프리셋이 직전 프리셋의 복제본이면 토글 프리셋을 복사해 준다.
+ * @param {string} presetName - 지금 선택된 프리셋
+ */
+export async function followPresetDuplicate(presetName) {
+    const previous = lastActivePreset;
+    const wasKnown = knownPresetNames.has(presetName);
+    knownPresetNames = new Set(getPresetNames());
+    lastActivePreset = presetName || '';
+    if (!presetName || wasKnown || !previous || previous === presetName) return;
+    try {
+        const storage = getTogglePresetsStorage();
+        if (Object.hasOwn(storage, presetName) || !Object.hasOwn(storage, previous)) return;
+        const names = Object.keys(storage[previous]).filter(name => name !== 'default');
+        if (names.length === 0) return;
+        if (!isLikelyDuplicatePreset(getPresetByName(previous), getPresetByName(presetName))) return;
+
+        const entries = {};
+        for (const name of names) {
+            Object.defineProperty(entries, name, {
+                value: structuredClone(storage[previous][name]), enumerable: true, writable: true, configurable: true,
+            });
+        }
+        const added = await importTogglePresets(presetName, entries);
+        const active = getActiveTogglePresetName(previous);
+        if (names.includes(active)) setActiveTogglePresetName(presetName, active);
+        if (added > 0) toastr.info(L.togglePresetFollowedDuplicate(added, previous));
+    } catch (error) {
+        reportToggleStorageError(error);
+    }
+}
+
+// ========== Leftover Cleanup ==========
+
+/**
+ * 프리셋이 지워졌거나 이름이 바뀌어 주인 없이 남은 토글 프리셋 묶음의 이름들.
+ * @returns {string[]}
+ */
+export function listLeftoverTogglePresetOwners() {
+    const presetNames = getPresetNames();
+    return Object.keys(getTogglePresetsStorage()).filter(name => !presetNames.includes(name));
+}
+
+/** 주인 없이 남은 토글 프리셋을 골라서 지우는 창. */
+export function showTogglePresetCleanupModal() {
+    const owners = listLeftoverTogglePresetOwners();
+    if (owners.length === 0) {
+        toastr.info(L.togglePresetCleanupNone);
+        return;
+    }
+    const storage = getTogglePresetsStorage();
+
+    const overlay = document.createElement('div');
+    overlay.className = 'custom_preset_position_modal_overlay custom_preset_name_picker_overlay';
+    const modal = document.createElement('div');
+    modal.className = 'custom_preset_position_modal custom_preset_name_picker_modal custom_preset_bulk_toggle_modal';
+
+    const positionModal = () => {
+        modal.style.top = Math.max(10, (window.innerHeight - modal.offsetHeight) / 2) + 'px';
+        modal.style.left = Math.max(10, (window.innerWidth - modal.offsetWidth) / 2) + 'px';
+    };
+    const removeModal = () => {
+        window.removeEventListener('resize', positionModal);
+        overlay.remove();
+        modal.remove();
+    };
+
+    const title = document.createElement('h3');
+    title.textContent = L.togglePresetCleanupTitle;
+    title.style.marginBottom = '8px';
+
+    const desc = document.createElement('p');
+    desc.textContent = L.togglePresetCleanupDesc;
+    desc.style.marginBottom = '10px';
+    desc.style.opacity = '0.7';
+    desc.style.fontSize = '0.9em';
+
+    const list = document.createElement('div');
+    list.className = 'custom_preset_group_member_list custom_preset_bulk_toggle_list';
+
+    const picked = new Set();
+    const checks = [];
+    const deleteBtn = document.createElement('button');
+    deleteBtn.type = 'button';
+    deleteBtn.className = 'menu_button';
+    const updateDelete = () => {
+        deleteBtn.textContent = L.togglePresetCleanupDelete(picked.size);
+        deleteBtn.disabled = picked.size === 0;
+        deleteBtn.style.opacity = picked.size === 0 ? '0.5' : '';
+    };
+
+    for (const owner of owners) {
+        const saved = Object.keys(storage[owner] || {}).filter(name => name !== 'default');
+        const row = document.createElement('label');
+        row.className = 'checkbox_label custom_preset_group_member';
+        const check = document.createElement('input');
+        check.type = 'checkbox';
+        check.addEventListener('change', () => {
+            if (check.checked) picked.add(owner);
+            else picked.delete(owner);
+            updateDelete();
+        });
+        checks.push({ check, owner });
+        const nameSpan = document.createElement('span');
+        nameSpan.className = 'custom_preset_group_member_name';
+        nameSpan.textContent = owner;
+        const info = document.createElement('span');
+        info.className = 'custom_preset_group_member_others';
+        info.textContent = saved.length > 0 ? saved.join(', ') : L.togglePresetCleanupDefaultOnly;
+        row.appendChild(check);
+        row.appendChild(nameSpan);
+        row.appendChild(info);
+        list.appendChild(row);
+    }
+
+    const btnRow = document.createElement('div');
+    btnRow.className = 'custom_preset_group_footer';
+
+    const allBtn = document.createElement('button');
+    allBtn.type = 'button';
+    allBtn.className = 'menu_button';
+    allBtn.textContent = L.togglePresetCleanupAll;
+    allBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const turnOn = picked.size < owners.length;
+        for (const { check, owner } of checks) {
+            check.checked = turnOn;
+            if (turnOn) picked.add(owner);
+            else picked.delete(owner);
+        }
+        updateDelete();
+    });
+
+    const cancelBtn = document.createElement('button');
+    cancelBtn.type = 'button';
+    cancelBtn.className = 'menu_button';
+    cancelBtn.textContent = L.cancel;
+    cancelBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        removeModal();
+    });
+
+    deleteBtn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        if (picked.size === 0) return;
+        if (!confirm(L.togglePresetCleanupConfirm(picked.size))) return;
+        // 창을 띄운 뒤 같은 이름의 프리셋이 생겼으면 그 묶음은 건드리지 않는다
+        const presetNames = getPresetNames();
+        const targets = [...picked].filter(name => !presetNames.includes(name));
+        deleteBtn.disabled = true;
+        try {
+            await updateTogglePresets(data => {
+                for (const name of targets) delete data[name];
+            });
+            const tracker = getActiveTogglePresetTracker();
+            for (const name of targets) delete tracker[name];
+            saveFeatureSettings();
+            removeModal();
+            toastr.success(L.togglePresetCleanupDone(targets.length));
+        } catch (error) {
+            reportToggleStorageError(error);
+            deleteBtn.disabled = false;
+        }
+    });
+
+    btnRow.appendChild(allBtn);
+    btnRow.appendChild(cancelBtn);
+    btnRow.appendChild(deleteBtn);
+
+    modal.appendChild(title);
+    modal.appendChild(desc);
+    modal.appendChild(list);
+    modal.appendChild(btnRow);
+    updateDelete();
+
+    const stopAll = (e) => e.stopPropagation();
+    for (const evt of ['click', 'mousedown', 'mouseup', 'pointerdown', 'pointerup', 'touchstart', 'touchend']) {
+        modal.addEventListener(evt, stopAll);
+        overlay.addEventListener(evt, stopAll);
+    }
+    overlay.addEventListener('click', () => removeModal());
+
+    document.body.appendChild(overlay);
+    document.body.appendChild(modal);
+    requestAnimationFrame(positionModal);
+    window.addEventListener('resize', positionModal);
 }
 
 // ========== Toggle Preset UI ==========

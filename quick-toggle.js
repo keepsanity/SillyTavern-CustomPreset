@@ -971,7 +971,7 @@ function showToggleMoveChoice(options) {
         btn.addEventListener('click', (e) => {
             e.stopPropagation();
             removeModal();
-            if (choice.mode === 'presets') showTogglePresetMoveModal({ targetPrompts: options.targetPrompts });
+            if (choice.mode === 'presets') showTogglePresetMoveModal();
             else showToggleMoveModal(options);
         });
         modal.appendChild(btn);
@@ -1204,10 +1204,28 @@ function showToggleMoveModal({ targetPrompts, model, onDone }) {
 }
 
 /**
- * 다른 프리셋의 토글 프리셋(켜짐/꺼짐 조합)을 가져오는 창. 가져오면 파일에 바로 저장한다.
- * @param {{targetPrompts: {identifier: string, name: string}[]}} options
+ * 원본 토글 프리셋을 지금 프리셋의 프롬프트 기준 켜짐/꺼짐 목록으로 바꾼다. 원본에서 못 찾은 프롬프트는 지금 상태로 채운다.
+ * @param {Record<string, boolean>} mapped - 대상 identifier 기준으로 옮겨 적은 조합
+ * @param {{identifier: string, enabled: boolean}[]} targets - 지금 프리셋의 프롬프트와 현재 상태
+ * @returns {{state: Record<string, boolean>, unmatched: Set<string>}}
  */
-function showTogglePresetMoveModal({ targetPrompts }) {
+function buildTogglePresetDraft(mapped, targets) {
+    const state = {};
+    const unmatched = new Set();
+    for (const target of targets) {
+        const found = Object.hasOwn(mapped, target.identifier);
+        if (!found) unmatched.add(target.identifier);
+        Object.defineProperty(state, target.identifier, {
+            value: found ? !!mapped[target.identifier] : !!target.enabled, enumerable: true, writable: true, configurable: true,
+        });
+    }
+    return { state, unmatched };
+}
+
+/**
+ * 다른 프리셋의 토글 프리셋(켜짐/꺼짐 조합)을 가져오는 창. 가져오면 파일에 바로 저장한다.
+ */
+function showTogglePresetMoveModal() {
     const activeName = getActivePresetName();
     const existingPresetNames = getPresetNames();
     const storage = getTogglePresetsStorage();
@@ -1219,6 +1237,9 @@ function showTogglePresetMoveModal({ targetPrompts }) {
         return;
     }
     const existing = ['default', ...listNames(activeName)];
+    const targets = getOrderedPrompts(getActivePromptManagerPreset())
+        .filter(item => item.isLinked)
+        .map(item => ({ identifier: item.prompt.identifier, name: item.prompt.name, enabled: item.isEnabled }));
 
     const overlay = document.createElement('div');
     overlay.className = 'custom_preset_position_modal_overlay custom_preset_name_picker_overlay';
@@ -1242,10 +1263,12 @@ function showTogglePresetMoveModal({ targetPrompts }) {
         modal.remove();
     };
 
-    /** @type {Map<string, string>} 원본 identifier → 대상 identifier */
-    let mapping = new Map();
+    /** @type {Map<string, {state: Record<string, boolean>, unmatched: Set<string>}>} 토글 프리셋 이름 → 가져올 내용 */
+    let drafts = new Map();
     /** @type {Set<string>} 가져오기로 체크한 토글 프리셋 이름 */
     let picked = new Set();
+    let viewing = '';
+    let onlyUnmatched = false;
 
     const title = document.createElement('h3');
     title.textContent = L.togglePresetMoveTitle;
@@ -1284,17 +1307,24 @@ function showTogglePresetMoveModal({ targetPrompts }) {
         requestAnimationFrame(positionModal);
     };
 
-    const addLabel = (text) => {
+    const makeLabel = (text) => {
         const label = document.createElement('div');
         label.className = 'custom_preset_group_pane_label';
         label.textContent = text;
-        list.appendChild(label);
+        return label;
+    };
+
+    const countText = (name) => {
+        const values = Object.values(drafts.get(name).state);
+        const on = values.filter(Boolean).length;
+        return L.togglePresetMoveCounts(on, values.length - on);
     };
 
     function renderList() {
         list.innerHTML = '';
-        mapping = new Map();
+        drafts = new Map();
         picked = new Set();
+        viewing = '';
         const sourceName = presetSelect.value;
         if (!sourceName) {
             updateApply();
@@ -1304,13 +1334,25 @@ function showTogglePresetMoveModal({ targetPrompts }) {
         const names = listNames(sourceName);
         const importable = names.filter(name => !existing.includes(name));
 
+        // 원본 프롬프트를 지금 프리셋의 프롬프트와 자동으로 짝지어 조합을 옮겨 적는다
+        const ids = new Set(importable.flatMap(name => Object.keys(sourceSets[name] || {})));
+        const sourcePreset = existingPresetNames.includes(sourceName) ? getPresetByName(sourceName) : null;
+        const sourcePrompts = [];
+        for (const { prompt } of (sourcePreset ? getOrderedPrompts(sourcePreset) : [])) {
+            if (!ids.delete(prompt.identifier)) continue;
+            sourcePrompts.push({ identifier: prompt.identifier, name: prompt.name });
+        }
+        for (const id of ids) sourcePrompts.push({ identifier: id, name: '' });
+        const mapping = matchPromptsForMove(sourcePrompts, targets);
+        const mappedSets = mapTogglePresetsForMove(sourceSets, existing, mapping, new Set());
+        for (const name of importable) drafts.set(name, buildTogglePresetDraft(mappedSets[name] || {}, targets));
+
         // 1) 가져올 토글 프리셋 고르기
-        addLabel(L.togglePresetMoveListLabel);
+        list.appendChild(makeLabel(L.togglePresetMoveListLabel));
+        /** @type {Map<string, HTMLElement>} */
+        const infoSpans = new Map();
         for (const name of names) {
             const taken = !importable.includes(name);
-            const states = Object.values(sourceSets[name] || {});
-            const on = states.filter(Boolean).length;
-
             const row = document.createElement('label');
             row.className = 'checkbox_label custom_preset_group_member';
             const check = document.createElement('input');
@@ -1328,7 +1370,8 @@ function showTogglePresetMoveModal({ targetPrompts }) {
             nameSpan.textContent = name;
             const info = document.createElement('span');
             info.className = 'custom_preset_group_member_others';
-            info.textContent = taken ? L.togglePresetMoveExists : L.togglePresetMoveCounts(on, states.length - on);
+            info.textContent = taken ? L.togglePresetMoveExists : countText(name);
+            if (!taken) infoSpans.set(name, info);
             row.appendChild(check);
             row.appendChild(nameSpan);
             row.appendChild(info);
@@ -1340,68 +1383,95 @@ function showTogglePresetMoveModal({ targetPrompts }) {
             return;
         }
 
-        // 2) 프롬프트 짝짓기: 자동으로 맞은 것은 숨기고, 못 맞춘 것만 직접 고르게 한다
-        const ids = new Set(importable.flatMap(name => Object.keys(sourceSets[name] || {})));
-        const sourcePreset = existingPresetNames.includes(sourceName) ? getPresetByName(sourceName) : null;
-        const sourcePrompts = [];
-        for (const { prompt } of (sourcePreset ? getOrderedPrompts(sourcePreset) : [])) {
-            if (!ids.delete(prompt.identifier)) continue;
-            sourcePrompts.push({ identifier: prompt.identifier, name: prompt.name });
-        }
-        for (const id of ids) sourcePrompts.push({ identifier: id, name: '' });
+        // 2) 가져오면 지금 프리셋이 어떻게 되는지 보여 주고, 눌러서 고치게 한다
+        viewing = importable[0];
+        const viewLabel = makeLabel('');
+        list.appendChild(viewLabel);
 
-        mapping = matchPromptsForMove(sourcePrompts, targetPrompts);
-        const unmatched = sourcePrompts.filter(prompt => !mapping.has(prompt.identifier));
-
-        if (unmatched.length === 0) {
-            addLabel(L.togglePresetMoveAllMatched(sourcePrompts.length));
-            updateApply();
-            return;
-        }
-        addLabel(L.togglePresetMoveUnmatchedLabel(sourcePrompts.length - unmatched.length, unmatched.length));
-
-        for (const source of unmatched) {
-            const row = document.createElement('div');
-            row.className = 'custom_preset_move_row unmatched';
-
-            const head = document.createElement('div');
-            head.className = 'custom_preset_group_member';
-            const nameSpan = document.createElement('span');
-            nameSpan.className = 'custom_preset_group_member_name';
-            nameSpan.textContent = source.name || source.identifier;
-            const badge = document.createElement('span');
-            badge.className = 'custom_preset_group_member_others';
-            badge.textContent = importable
-                .filter(name => Object.hasOwn(sourceSets[name] || {}, source.identifier))
-                .map(name => `${name}: ${sourceSets[name][source.identifier] ? L.togglePresetMoveOn : L.togglePresetMoveOff}`)
-                .join(' · ');
-            head.appendChild(nameSpan);
-            head.appendChild(badge);
-
-            const targetSelect = document.createElement('select');
-            targetSelect.className = 'text_pole';
-            const skip = document.createElement('option');
-            skip.value = '';
-            skip.textContent = L.togglePresetMoveSkip;
-            targetSelect.appendChild(skip);
-            const usedTargets = new Set(mapping.values());
-            for (const target of targetPrompts) {
-                if (usedTargets.has(target.identifier)) continue;
+        if (importable.length > 1) {
+            const viewSelect = document.createElement('select');
+            viewSelect.className = 'text_pole custom_preset_tpmove_view';
+            for (const name of importable) {
                 const option = document.createElement('option');
-                option.value = target.identifier;
-                option.textContent = target.name;
-                targetSelect.appendChild(option);
+                option.value = name;
+                option.textContent = name;
+                viewSelect.appendChild(option);
             }
-            targetSelect.addEventListener('change', () => {
-                if (targetSelect.value) mapping.set(source.identifier, targetSelect.value);
-                else mapping.delete(source.identifier);
-                row.classList.toggle('unmatched', !targetSelect.value);
+            viewSelect.addEventListener('change', () => {
+                viewing = viewSelect.value;
+                renderRows();
             });
-
-            row.appendChild(head);
-            row.appendChild(targetSelect);
-            list.appendChild(row);
+            list.appendChild(viewSelect);
         }
+
+        const note = document.createElement('div');
+        note.className = 'custom_preset_tpmove_note';
+        list.appendChild(note);
+
+        const filterRow = document.createElement('label');
+        filterRow.className = 'checkbox_label custom_preset_group_member';
+        const filterCheck = document.createElement('input');
+        filterCheck.type = 'checkbox';
+        filterCheck.checked = onlyUnmatched;
+        filterCheck.addEventListener('change', () => {
+            onlyUnmatched = filterCheck.checked;
+            renderRows();
+        });
+        const filterText = document.createElement('span');
+        filterText.textContent = L.togglePresetMoveOnlyUnmatched;
+        filterRow.appendChild(filterCheck);
+        filterRow.appendChild(filterText);
+        list.appendChild(filterRow);
+
+        const rows = document.createElement('div');
+        list.appendChild(rows);
+
+        function renderRows() {
+            rows.innerHTML = '';
+            const draft = drafts.get(viewing);
+            viewLabel.textContent = L.togglePresetMoveViewLabel(viewing);
+            note.textContent = draft.unmatched.size > 0
+                ? L.togglePresetMoveUnmatchedInfo(draft.unmatched.size)
+                : L.togglePresetMoveAllMatched(targets.length);
+            filterRow.style.display = draft.unmatched.size > 0 ? '' : 'none';
+            const showOnlyUnmatched = onlyUnmatched && draft.unmatched.size > 0;
+
+            for (const target of targets) {
+                const missing = draft.unmatched.has(target.identifier);
+                if (showOnlyUnmatched && !missing) continue;
+
+                const row = document.createElement('div');
+                row.className = 'custom_preset_group_member custom_preset_tpmove_row';
+                row.classList.toggle('unmatched', missing);
+                const icon = document.createElement('i');
+                const paint = () => {
+                    const on = draft.state[target.identifier];
+                    icon.className = `fa-solid ${on ? 'fa-toggle-on' : 'fa-toggle-off'} custom_preset_tpmove_icon`;
+                    row.classList.toggle('off', !on);
+                };
+                paint();
+                const nameSpan = document.createElement('span');
+                nameSpan.className = 'custom_preset_group_member_name';
+                nameSpan.textContent = target.name;
+                row.appendChild(icon);
+                row.appendChild(nameSpan);
+                if (missing) {
+                    const badge = document.createElement('span');
+                    badge.className = 'custom_preset_group_member_others';
+                    badge.textContent = L.togglePresetMoveUnmatchedBadge;
+                    row.appendChild(badge);
+                }
+                row.addEventListener('click', () => {
+                    draft.state[target.identifier] = !draft.state[target.identifier];
+                    paint();
+                    infoSpans.get(viewing).textContent = countText(viewing);
+                });
+                rows.appendChild(row);
+            }
+            requestAnimationFrame(positionModal);
+        }
+
+        renderRows();
         updateApply();
     }
 
@@ -1422,9 +1492,10 @@ function showTogglePresetMoveModal({ targetPrompts }) {
     applyBtn.addEventListener('click', async (e) => {
         e.stopPropagation();
         if (picked.size === 0) return;
-        const sourceSets = storage[presetSelect.value];
-        const skipNames = [...existing, ...Object.keys(sourceSets).filter(name => !picked.has(name))];
-        const entries = mapTogglePresetsForMove(sourceSets, skipNames, mapping, new Set());
+        const entries = {};
+        for (const name of picked) {
+            Object.defineProperty(entries, name, { value: drafts.get(name).state, enumerable: true, writable: true, configurable: true });
+        }
         applyBtn.disabled = true;
         try {
             const imported = await importTogglePresets(activeName, entries);
