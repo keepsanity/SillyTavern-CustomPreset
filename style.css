@@ -483,14 +483,9 @@
 }
 
 /* ----- 확장 설정: 옵션 카드 ----- */
-.custom_preset_settings {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    padding-top: 6px;
-}
-
+/* display는 건드리지 않는다: ST 서랍이 접힘을 display로 제어한다 */
 .custom_preset_setting_card {
+    margin: 6px 0;
     padding: 10px 12px;
     border: 1px solid var(--SmartThemeBorderColor);
     border-radius: 10px;
