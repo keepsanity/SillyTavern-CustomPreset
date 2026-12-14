@@ -233,16 +233,38 @@ function getPopupPromptName() {
     return document.getElementById('completion_prompt_manager_popup_entry_form_name')?.value || '';
 }
 
+// 번역 결과가 원래 이름과 똑같으면 보여줄 필요가 없다
+function isDistinctName(translatedName, name) {
+    return !!translatedName && translatedName.trim().toLowerCase() !== (name || '').trim().toLowerCase();
+}
+
 // 수정창 이름 칸 아래에 번역된 제목을 보여준다
 function renderNameTranslation(promptId) {
     document.getElementById('custom_preset_translated_name')?.remove();
     const nameInput = document.getElementById('completion_prompt_manager_popup_entry_form_name');
     const entry = promptId && isNameTranslationEnabled() ? getStoredTranslation(promptId) : null;
-    if (!nameInput || !entry?.translatedName) return;
-    const line = document.createElement('div');
+    if (!nameInput || !entry) return;
+    const line = document.createElement('input');
     line.id = 'custom_preset_translated_name';
-    line.className = 'custom_preset_translated_name';
-    line.textContent = entry.translatedName;
+    line.type = 'text';
+    line.className = 'text_pole custom_preset_translated_name';
+    line.placeholder = L.translatedNamePlaceholder;
+    line.value = entry.translatedName || '';
+    // 칸을 벗어날 때 고친 번역 제목을 저장한다. 비우면 번역 제목을 지운다.
+    line.addEventListener('change', async () => {
+        const current = getStoredTranslation(promptId);
+        const translatedName = line.value.trim();
+        if (!current || translatedName === (current.translatedName || '')) return;
+        const { name: _name, translatedName: _translatedName, ...rest } = current;
+        const next = translatedName ? { ...rest, name: nameInput.value, translatedName } : rest;
+        try {
+            await saveTranslations({ [promptId]: next });
+            toastr.success(L.translationEdited);
+        } catch (err) {
+            console.error('[CustomPreset] Translated name edit failed:', err);
+            toastr.error(L.translateFailed(err.message || String(err)));
+        }
+    });
     nameInput.insertAdjacentElement('afterend', line);
 }
 
@@ -253,15 +275,19 @@ export function applyTranslatedNamesToList() {
         const cell = row.querySelector('.completion_prompt_manager_prompt_name');
         if (!cell) continue;
         const entry = show ? getStoredTranslations()[row.dataset.pmIdentifier] : null;
-        const text = entry?.translatedName && entry.name === cell.dataset.pmName ? entry.translatedName : '';
+        const text = entry?.name === cell.dataset.pmName && isDistinctName(entry.translatedName, entry.name) ? entry.translatedName : '';
         const existing = cell.querySelector('.custom_preset_list_translated_name');
         if (!text) {
+            existing?.parentElement?.classList.remove('custom_preset_has_translated_name');
             existing?.remove();
         } else if (!existing) {
+            // 이름 글자 안에 넣어야 아이콘이 아니라 이름 시작 위치에 맞춰진다
+            const nameElement = cell.querySelector(':scope > a.prompt-manager-inspect-action, :scope > span[title]:not(.fa-solid)') ?? cell;
             const line = document.createElement('small');
             line.className = 'custom_preset_list_translated_name';
             line.textContent = text;
-            cell.appendChild(line);
+            nameElement.classList.add('custom_preset_has_translated_name');
+            nameElement.appendChild(line);
         } else if (existing.textContent !== text) {
             existing.textContent = text;
         }
@@ -309,6 +335,22 @@ export function retranslateAfterSave(promptId) {
         });
 }
 
+// 손으로 고친 번역문을 저장한다. 원문 기록은 그대로 둔다.
+async function saveEditedTranslation(promptId, text) {
+    const entry = getStoredTranslation(promptId);
+    const translated = (text || '').trim();
+    if (!entry || !translated || translated === entry.translated) return false;
+    try {
+        await saveTranslations({ [promptId]: { ...entry, translated, editedAt: Date.now() } });
+        toastr.success(L.translationEdited);
+        return true;
+    } catch (err) {
+        console.error('[CustomPreset] Translation edit failed:', err);
+        toastr.error(L.translateFailed(err.message || String(err)));
+        return false;
+    }
+}
+
 // 원문 아래에 번역을 같이 보여준다 (보기 방식이 '원문 아래'일 때만)
 function renderInlineTranslation(promptId) {
     document.getElementById('custom_preset_translation_inline')?.remove();
@@ -334,9 +376,11 @@ function renderInlineTranslation(promptId) {
         block.appendChild(stale);
     }
 
-    const body = document.createElement('div');
-    body.className = 'custom_preset_translation_inline_body';
-    body.textContent = entry.translated;
+    const body = document.createElement('textarea');
+    body.className = 'text_pole custom_preset_translation_inline_body';
+    body.value = entry.translated;
+    // 칸을 벗어날 때 고친 번역을 저장한다
+    body.addEventListener('change', () => saveEditedTranslation(promptId, body.value));
     block.appendChild(body);
 
     textarea.insertAdjacentElement('afterend', block);
@@ -383,7 +427,6 @@ function showTranslationModal(promptId, promptName) {
     const translatedArea = document.createElement('textarea');
     translatedArea.className = 'text_pole custom_preset_compare_textarea';
     translatedArea.value = entry.translated || '';
-    translatedArea.readOnly = true;
 
     const btnRow = document.createElement('div');
     btnRow.style.display = 'flex';
@@ -400,6 +443,18 @@ function showTranslationModal(promptId, promptName) {
         removeModal();
     });
 
+    const saveEditBtn = document.createElement('button');
+    saveEditBtn.type = 'button';
+    saveEditBtn.className = 'menu_button';
+    saveEditBtn.textContent = L.translationEditSave;
+    saveEditBtn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        saveEditBtn.disabled = true;
+        await saveEditedTranslation(promptId, translatedArea.value);
+        saveEditBtn.disabled = false;
+    });
+
+    btnRow.appendChild(saveEditBtn);
     btnRow.appendChild(closeBtn);
 
     modal.appendChild(title);
@@ -427,6 +482,18 @@ function showTranslationModal(promptId, promptName) {
         modal.style.top = Math.max(10, (viewH - modalHeight) / 2) + 'px';
         modal.style.left = Math.max(10, (viewW - modalWidth) / 2) + 'px';
     });
+}
+
+// 본문 줄 오른쪽에 번역·백업 버튼을 한 덩어리로 모아 두는 자리
+export function getPromptToolsContainer(flexRow) {
+    let tools = document.getElementById('custom_preset_prompt_tools');
+    if (!tools || tools.parentElement !== flexRow) {
+        tools?.remove();
+        tools = document.createElement('span');
+        tools.id = 'custom_preset_prompt_tools';
+        flexRow.appendChild(tools);
+    }
+    return tools;
 }
 
 export function ensureTranslateButtonInPopup() {
@@ -539,12 +606,13 @@ export function ensureTranslateButtonInPopup() {
                 renderButtons();
             });
 
-            btnGroup.appendChild(viewBtn);
+            // 원문 아래에 번역이 보이는 방식에서는 따로 창으로 여는 버튼이 필요 없다
+            if (getFeatureSettings().translationViewMode !== 'inline') btnGroup.appendChild(viewBtn);
             btnGroup.appendChild(retranslateBtn);
             btnGroup.appendChild(deleteBtn);
         }
     };
 
     renderButtons();
-    flexRow.appendChild(btnGroup);
+    getPromptToolsContainer(flexRow).prepend(btnGroup);
 }

@@ -407,8 +407,11 @@ export const L = {
     get settingsTabPreset() { return translate("Presets", "CustomPreset.settingsTabPreset"); },
     get settingsTabTranslate() { return translate("Translation", "CustomPreset.settingsTabTranslate"); },
     batchCount: (a) => format("${0}", "CustomPreset.batchCount", [a]),
-    batchAllDone: (a) => format("Every prompt is already translated.", "CustomPreset.batchAllDone", [a]),
-    batchRestart: (a) => format("Translate again", "CustomPreset.batchRestart", [a]),
+    get batchAllDone() { return translate("Every prompt is already translated.", "CustomPreset.batchAllDone"); },
+    get batchRestart() { return translate("Translate again", "CustomPreset.batchRestart"); },
     get translatePromptNames() { return translate("Translate prompt titles too", "CustomPreset.translatePromptNames"); },
     get translatePromptNamesNote() { return translate("Translates the prompt name along with its content and shows it under the name in the edit window and in the prompt list. The real name is not changed.", "CustomPreset.translatePromptNamesNote"); },
+    get translationEdited() { return translate("Saved the edited translation.", "CustomPreset.translationEdited"); },
+    get translationEditSave() { return translate("Save translation", "CustomPreset.translationEditSave"); },
+    get translatedNamePlaceholder() { return translate("Translated title", "CustomPreset.translatedNamePlaceholder"); },
 };

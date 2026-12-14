@@ -51,6 +51,30 @@ function markPanes(form, bar) {
     }
 }
 
+const FORBID_ID = 'completion_prompt_manager_forbid_overrides_block';
+const FORBID_HOME_ID = 'custom_preset_forbid_home';
+
+// '재정의 금지'는 설정이라 탭을 쓸 때는 본문 줄에서 설정 탭으로 옮긴다. 탭을 끄면 제자리로 돌린다.
+function placeForbidBlock(form, tabbed) {
+    const block = document.getElementById(FORBID_ID);
+    if (!block) return;
+    const home = document.getElementById(FORBID_HOME_ID);
+    if (!tabbed) {
+        if (home) {
+            home.replaceWith(block);
+        }
+        return;
+    }
+    if (home) return;
+    const promptPane = block.closest('.completion_prompt_manager_popup_entry_form > *');
+    if (!promptPane) return;
+    const marker = document.createElement('span');
+    marker.id = FORBID_HOME_ID;
+    marker.hidden = true;
+    block.replaceWith(marker);
+    form.insertBefore(block, promptPane);
+}
+
 export function ensurePromptEditTabs() {
     const form = getForm();
     if (!form) return;
@@ -58,8 +82,10 @@ export function ensurePromptEditTabs() {
     if (getFeatureSettings().showPromptEditTabs === false) {
         bar?.remove();
         form.classList.remove('custom_preset_tabbed');
+        placeForbidBlock(form, false);
         return;
     }
+    placeForbidBlock(form, true);
     if (!bar) {
         bar = buildBar(form);
         form.insertBefore(bar, form.firstElementChild);

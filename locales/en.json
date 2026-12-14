@@ -401,5 +401,8 @@
     "CustomPreset.batchAllDone": "Every prompt is already translated.",
     "CustomPreset.batchRestart": "Translate again",
     "CustomPreset.translatePromptNames": "Translate prompt titles too",
-    "CustomPreset.translatePromptNamesNote": "Translates the prompt name along with its content and shows it under the name in the edit window and in the prompt list. The real name is not changed."
+    "CustomPreset.translatePromptNamesNote": "Translates the prompt name along with its content and shows it under the name in the edit window and in the prompt list. The real name is not changed.",
+    "CustomPreset.translationEdited": "Saved the edited translation.",
+    "CustomPreset.translationEditSave": "Save translation",
+    "CustomPreset.translatedNamePlaceholder": "Translated title"
 }

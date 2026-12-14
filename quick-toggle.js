@@ -2019,6 +2019,21 @@ export function createQuickToggleGroupUI() {
     section.appendChild(moveBtn);
     section.appendChild(snapshotBtn);
     section.appendChild(createBatchTranslateButton());
+
+    // 한 줄에 다 안 들어가서 줄이 넘어갈 때만 2x2로 바꾼다
+    if (typeof ResizeObserver !== 'undefined') {
+        let lastWidth = -1;
+        new ResizeObserver(() => {
+            const width = section.clientWidth;
+            const count = [...section.children].filter(child => child.offsetParent !== null).length;
+            const key = width * 10 + count;
+            if (!width || key === lastWidth) return;
+            lastWidth = key;
+            section.classList.remove('custom_preset_two_rows');
+            const tops = [...section.children].filter(child => child.offsetParent !== null).map(child => child.offsetTop);
+            section.classList.toggle('custom_preset_two_rows', tops.length === 4 && new Set(tops).size > 1);
+        }).observe(section);
+    }
     return section;
 }
 

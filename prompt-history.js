@@ -4,6 +4,7 @@ import { promptManager } from '../../../openai.js';
 import { createJsonDataStore, jsonFileTransport } from './json-data-store.js';
 import { getActivePresetName } from './preset-utils.js';
 import { getFeatureSettings, saveFeatureSettings } from './settings-store.js';
+import { getPromptToolsContainer } from './translate.js';
 import { L } from './translations.js';
 
 export const PROMPT_HISTORY_LIMIT = 5;
@@ -305,6 +306,6 @@ export function ensureHistoryButtonInPopup() {
         e.stopPropagation();
         showPromptHistoryModal(promptId);
     });
-    flexRow.appendChild(button);
+    getPromptToolsContainer(flexRow).appendChild(button);
     updateHistoryButtonCount(promptId);
 }
