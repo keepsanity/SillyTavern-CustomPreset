@@ -10,6 +10,7 @@
 // 아래 레이어가 위를 부르면 순환이 생기므로 하지 않는다.
 import { eventSource, event_types } from '../../../../script.js';
 import { initTranslationStorage } from './translation-storage.js';
+import { initPromptHistoryStorage, onPromptHistoryPresetDeleted, onPromptHistoryPresetRenamed } from './prompt-history.js';
 import { EXTENSION_NAME } from './constants.js';
 import { initToggleStorage } from './toggle-storage.js';
 import { getActivePresetName } from './preset-utils.js';
@@ -18,9 +19,10 @@ import { ensureQuickToggleCollapseButton, ensureQuickTogglePopupControls, render
 import { followPresetDuplicate, initPresetTracking, onPresetDeleted, onPresetRenamed, populateTogglePresetSelect, reapplyActiveTogglePreset, registerTogglePresetCommand } from './toggle-preset.js';
 import { applyLinkedPresetForChat, createLinkedPresetMenuItem } from './linked-preset.js';
 import { ensureCodeBlockCaptureButtons, hideCaptureMenu, hideSelectionCaptureButton } from './capture.js';
-import { bindInterceptListeners, createPromptInterceptMenuItem, observePromptManagerHeader, updatePromptInterceptMenuState } from './preview-intercept.js';
+import { bindInterceptListeners, createPromptInterceptMenuItem, observePromptManagerHeader, onPromptManagerRendered, updatePromptInterceptMenuState } from './preview-intercept.js';
 import { createUI, isCustomizerPanelOpen, populatePresetSelect } from './customizer-panel.js';
 import { observePromptPopupChanges } from './prompt-popup.js';
+import { applyTranslatedNamesToList } from './translate.js';
 import { applyFeatureVisibility, createExtensionSettingsMenu } from './settings-ui.js';
 
 /**
@@ -54,7 +56,7 @@ async function init() {
     }
 
     try {
-        const missing = [await initToggleStorage(), await initTranslationStorage()].some(r => r?.missing);
+        const missing = [await initToggleStorage(), await initTranslationStorage(), await initPromptHistoryStorage()].some(r => r?.missing);
         if (missing) {
             toastr.warning('저장된 토글 프리셋/번역 파일이 없어 빈 상태로 시작합니다. 백업이 있으면 user/files 폴더에 넣고 새로고침하세요.', 'Custom Preset');
         }
@@ -71,7 +73,9 @@ async function init() {
     createPromptInterceptMenuItem();
     bindInterceptListeners();
     updatePromptInterceptMenuState();
+    onPromptManagerRendered(applyTranslatedNamesToList);
     observePromptManagerHeader();
+    applyTranslatedNamesToList();
     ensureQuickTogglePopupControls();
     observePromptPopupChanges();
     ensureKeywordTriggerPatch();
@@ -97,12 +101,16 @@ async function init() {
     // 토글 프리셋은 프리셋 이름으로 저장되므로 이름 변경·삭제를 따라간다 (구버전 ST에는 이벤트가 없다)
     if (event_types.PRESET_RENAMED) {
         eventSource.on(event_types.PRESET_RENAMED, (data) => {
-            if (data?.apiId === 'openai') onPresetRenamed(data.oldName, data.newName);
+            if (data?.apiId !== 'openai') return;
+            onPresetRenamed(data.oldName, data.newName);
+            onPromptHistoryPresetRenamed(data.oldName, data.newName);
         });
     }
     if (event_types.PRESET_DELETED) {
         eventSource.on(event_types.PRESET_DELETED, (data) => {
-            if (data?.apiId === 'openai') onPresetDeleted(data.name);
+            if (data?.apiId !== 'openai') return;
+            onPresetDeleted(data.name);
+            onPromptHistoryPresetDeleted(data.name);
         });
     }
 

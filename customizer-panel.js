@@ -183,8 +183,8 @@ export function createUI() {
     // Assemble container
     container.appendChild(toggleBtn);
     container.appendChild(panel);
-    container.appendChild(togglePresetSection);
     container.appendChild(toggleGroupSection);
+    container.appendChild(togglePresetSection);
 
     // Insert before prompt manager
     promptManagerContainer.parentNode.insertBefore(container, promptManagerContainer);

@@ -9,6 +9,7 @@ import { getFeatureSettings, saveFeatureSettings } from './settings-store.js';
 import { matchesSearch, saveActivePreset } from './shared.js';
 import { getTogglePresetsStorage, importTogglePresets, mapTogglePresetsForMove } from './toggle-preset.js';
 import { reportToggleStorageError } from './toggle-storage.js';
+import { createBatchTranslateButton } from './translate-batch.js';
 import { L } from './translations.js';
 
 let quickToggleButtonListenerAttached = false;
@@ -2017,6 +2018,7 @@ export function createQuickToggleGroupUI() {
     section.appendChild(manageBtn);
     section.appendChild(moveBtn);
     section.appendChild(snapshotBtn);
+    section.appendChild(createBatchTranslateButton());
     return section;
 }
 

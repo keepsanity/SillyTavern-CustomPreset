@@ -9,7 +9,9 @@ import { loadPositionSelectForPrompt, movePromptToPosition } from './prompt-posi
 import { ensurePromptSearchControls, resetPromptSearch } from './prompt-search.js';
 import { applyQuickToggleDataToPrompt, ensureQuickTogglePopupControls, isQuickToggleFeatureEnabled, isQuickToggleGroupFeatureEnabled, readQuickToggleForm } from './quick-toggle.js';
 import { getFeatureSettings } from './settings-store.js';
-import { ensureTranslateButtonInPopup } from './translate.js';
+import { ensureTranslateButtonInPopup, retranslateAfterSave } from './translate.js';
+import { capturePromptBeforeSave, ensureHistoryButtonInPopup } from './prompt-history.js';
+import { ensurePromptEditTabs } from './prompt-tabs.js';
 
 let quickPopupObserver = null;
 
@@ -49,6 +51,8 @@ export function loadQuickToggleFormForPrompt(promptId) {
     ensureQuickTogglePopupControls();
     loadPositionSelectForPrompt(promptId);
     ensureTranslateButtonInPopup();
+    ensureHistoryButtonInPopup();
+    ensurePromptEditTabs();
 
     // 다른 프롬프트로 넘어갈 때마다 단어검색 바는 접힌 상태로 되돌린다.
     ensurePromptSearchControls();
@@ -98,6 +102,16 @@ export function observePromptPopupChanges() {
     saveBtn.addEventListener('click', () => {
         const promptId = saveBtn.dataset.pmPrompt;
         if (!promptId) return;
+        try {
+            capturePromptBeforeSave(promptId);
+        } catch (e) {
+            console.error(`[${EXTENSION_NAME}] prompt history capture failed`, e);
+        }
+        try {
+            retranslateAfterSave(promptId);
+        } catch (e) {
+            console.error(`[${EXTENSION_NAME}] auto translation failed`, e);
+        }
         const quickData = readQuickToggleForm();
         const positionSelect = document.getElementById('custom_preset_position_select');
         const selectedPosition = positionSelect?.value || '';

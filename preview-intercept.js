@@ -695,12 +695,25 @@ export function ensurePromptManagerPreviewButton() {
     advanced.appendChild(btn);
 }
 
+// 프롬프트 매니저가 다시 그려질 때 부를 함수를 등록한다. 등록한 함수는 바뀔 게 없으면 DOM을 건드리지 말 것.
+const promptManagerRenderCallbacks = new Set();
+export function onPromptManagerRendered(callback) {
+    promptManagerRenderCallbacks.add(callback);
+}
+
 export function observePromptManagerHeader() {
     const container = document.getElementById('completion_prompt_manager');
     if (!container || promptManagerHeaderObserver) return;
 
     promptManagerHeaderObserver = new MutationObserver(() => {
         ensurePromptManagerPreviewButton();
+        for (const callback of promptManagerRenderCallbacks) {
+            try {
+                callback();
+            } catch (e) {
+                console.error('[CustomPreset] prompt manager render callback failed', e);
+            }
+        }
     });
     promptManagerHeaderObserver.observe(container, { childList: true, subtree: true });
     ensurePromptManagerPreviewButton();

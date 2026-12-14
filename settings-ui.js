@@ -10,6 +10,7 @@ import { ensurePromptSearchControls } from './prompt-search.js';
 import { isQuickToggleGroupFeatureEnabled, renderQuickToggleButtons } from './quick-toggle.js';
 import { getFeatureSettings, saveFeatureSettings } from './settings-store.js';
 import { showTogglePresetCleanupModal } from './toggle-preset.js';
+import { applyTranslatedNamesToList, getGoogleTargetLanguage } from './translate.js';
 import { L } from './translations.js';
 
 export function createExtensionSettingsMenu() {
@@ -376,6 +377,8 @@ export function createExtensionSettingsMenu() {
     const keywordDepthNote = document.createElement('small');
     keywordDepthNote.className = 'notes';
     keywordDepthNote.textContent = L.keywordTriggerGlobalDepthNote;
+    keywordDepthNote.style.display = 'block';
+    keywordDepthNote.style.margin = '2px 0 6px';
 
     keywordDepthInput.addEventListener('change', () => {
         const parsed = Number(keywordDepthInput.value);
@@ -490,15 +493,124 @@ export function createExtensionSettingsMenu() {
     toggleTranslate.addEventListener('change', () => {
         settings.showTranslateFeature = !!toggleTranslate.checked;
         saveFeatureSettings();
-        // Toggle visibility of translation sub-options
-        const subVisible = settings.showTranslateFeature ? '' : 'none';
-        translationProfileLabel.style.display = subVisible || 'block';
-        translationProfileSelect.style.display = subVisible;
-        translationProfileNote.style.display = subVisible;
-        translationTemplateLabel.style.display = subVisible || 'block';
-        translationTemplateArea.style.display = subVisible;
-        translationTemplateNote.style.display = subVisible;
+        syncTranslationSub();
+        applyFeatureVisibility();
     });
+
+    // 번역 하위 옵션: 기능이 꺼지면 전부, 구글 번역이면 프로필·프롬프트 칸을 숨긴다
+    const syncTranslationSub = () => {
+        const on = !!settings.showTranslateFeature;
+        const google = settings.translationProvider === 'google';
+        const show = (node, visible, shown = '') => { node.style.display = visible ? shown : 'none'; };
+        show(translationProviderBlock, on);
+        show(translationGoogleBlock, on && google);
+        show(translationProfileLabel, on && !google, 'block');
+        show(translationProfileSelect, on && !google);
+        show(translationProfileNote, on && !google);
+        show(translationTemplateLabel, on && !google, 'block');
+        show(translationTemplateArea, on && !google);
+        show(translationTemplateNote, on && !google);
+        show(translationViewBlock, on);
+    };
+
+    const translationProviderBlock = document.createElement('div');
+    const translationProviderLabel = document.createElement('label');
+    translationProviderLabel.setAttribute('for', 'custom_preset_translation_provider');
+    translationProviderLabel.innerHTML = `<strong>${L.translationProvider}</strong>`;
+    translationProviderLabel.style.display = 'block';
+    translationProviderLabel.style.marginBottom = '4px';
+    const translationProviderSelect = document.createElement('select');
+    translationProviderSelect.id = 'custom_preset_translation_provider';
+    translationProviderSelect.className = 'text_pole';
+    for (const [value, text] of [['profile', L.translationProviderProfile], ['google', L.translationProviderGoogle]]) {
+        const option = document.createElement('option');
+        option.value = value;
+        option.textContent = text;
+        translationProviderSelect.appendChild(option);
+    }
+    translationProviderSelect.value = settings.translationProvider === 'google' ? 'google' : 'profile';
+    translationProviderSelect.addEventListener('change', () => {
+        settings.translationProvider = translationProviderSelect.value;
+        saveFeatureSettings();
+        syncTranslationSub();
+    });
+    translationProviderBlock.append(translationProviderLabel, translationProviderSelect);
+
+    const translationGoogleBlock = document.createElement('div');
+    translationGoogleBlock.style.marginTop = '10px';
+    const translationGoogleLabel = document.createElement('label');
+    translationGoogleLabel.setAttribute('for', 'custom_preset_translation_google_lang');
+    translationGoogleLabel.innerHTML = `<strong>${L.translationGoogleLang}</strong>`;
+    translationGoogleLabel.style.display = 'block';
+    translationGoogleLabel.style.marginBottom = '4px';
+    const translationGoogleInput = document.createElement('input');
+    translationGoogleInput.id = 'custom_preset_translation_google_lang';
+    translationGoogleInput.type = 'text';
+    translationGoogleInput.className = 'text_pole';
+    translationGoogleInput.style.width = '100px';
+    translationGoogleInput.placeholder = getGoogleTargetLanguage();
+    translationGoogleInput.value = settings.translationGoogleLang || '';
+    translationGoogleInput.addEventListener('input', () => {
+        settings.translationGoogleLang = translationGoogleInput.value.trim();
+        saveFeatureSettings();
+    });
+    const translationGoogleNote = document.createElement('small');
+    translationGoogleNote.className = 'notes';
+    translationGoogleNote.style.display = 'block';
+    translationGoogleNote.style.marginTop = '4px';
+    translationGoogleNote.textContent = L.translationGoogleNote;
+    translationGoogleBlock.append(translationGoogleLabel, translationGoogleInput, translationGoogleNote);
+
+    const translationViewBlock = document.createElement('div');
+    translationViewBlock.style.marginTop = '10px';
+    const translationViewLabel = document.createElement('label');
+    translationViewLabel.setAttribute('for', 'custom_preset_translation_view_mode');
+    translationViewLabel.innerHTML = `<strong>${L.translationViewMode}</strong>`;
+    translationViewLabel.style.display = 'block';
+    translationViewLabel.style.marginBottom = '4px';
+    const translationViewSelect = document.createElement('select');
+    translationViewSelect.id = 'custom_preset_translation_view_mode';
+    translationViewSelect.className = 'text_pole';
+    for (const [value, text] of [['modal', L.translationViewModal], ['inline', L.translationViewInline]]) {
+        const option = document.createElement('option');
+        option.value = value;
+        option.textContent = text;
+        translationViewSelect.appendChild(option);
+    }
+    translationViewSelect.value = settings.translationViewMode === 'inline' ? 'inline' : 'modal';
+    translationViewSelect.addEventListener('change', () => {
+        settings.translationViewMode = translationViewSelect.value;
+        saveFeatureSettings();
+    });
+    translationViewBlock.append(translationViewLabel, translationViewSelect);
+
+    // 체크박스 한 줄짜리 옵션
+    const makeToggleRow = (id, key, label, note) => {
+        const row = document.createElement('label');
+        row.className = 'checkbox_label';
+        row.setAttribute('for', id);
+        const input = document.createElement('input');
+        input.id = id;
+        input.type = 'checkbox';
+        input.className = 'extension_enabled';
+        input.checked = settings[key] !== false;
+        const text = document.createElement('span');
+        text.innerHTML = `<strong>${label}</strong>`;
+        row.append(input, text);
+        const small = document.createElement('small');
+        small.className = 'notes';
+        small.textContent = note;
+        input.addEventListener('change', () => {
+            settings[key] = !!input.checked;
+            saveFeatureSettings();
+        });
+        return [row, small];
+    };
+    const editRows = [
+        ...makeToggleRow('custom_preset_show_edit_tabs', 'showPromptEditTabs', L.enableEditTabs, L.enableEditTabsNote),
+        ...makeToggleRow('custom_preset_show_prompt_history', 'showPromptHistoryFeature', L.enablePromptHistory, L.enablePromptHistoryNote),
+        ...makeToggleRow('custom_preset_auto_prompt_history', 'autoPromptHistory', L.autoPromptHistory, L.autoPromptHistoryNote),
+    ];
 
     const translationProfileLabel = document.createElement('label');
     translationProfileLabel.setAttribute('for', 'custom_preset_translation_profile');
@@ -539,50 +651,50 @@ export function createExtensionSettingsMenu() {
     translationTemplateNote.className = 'notes';
     translationTemplateNote.textContent = L.translationPromptTemplateNote;
 
-    drawerContent.appendChild(row1);
-    drawerContent.appendChild(note1);
-    // drawerContent.appendChild(separator);
-    drawerContent.appendChild(row2);
-    drawerContent.appendChild(note2);
-    drawerContent.appendChild(row3);
-    drawerContent.appendChild(note3);
-    drawerContent.appendChild(rowGroup);
-    drawerContent.appendChild(noteGroup);
-    drawerContent.appendChild(rowSnapshot);
-    drawerContent.appendChild(noteSnapshot);
-    drawerContent.appendChild(row4);
-    drawerContent.appendChild(note4);
-    drawerContent.appendChild(rowSearch);
-    drawerContent.appendChild(noteSearch);
-    drawerContent.appendChild(row5);
-    drawerContent.appendChild(note5);
-    drawerContent.appendChild(cleanupBtn);
-    drawerContent.appendChild(row6);
-    drawerContent.appendChild(note6);
-    drawerContent.appendChild(row7);
-    drawerContent.appendChild(note7);
-    drawerContent.appendChild(row8);
-    drawerContent.appendChild(note8);
-    drawerContent.appendChild(rowPreview);
-    drawerContent.appendChild(notePreview);
-    drawerContent.appendChild(keywordSeparator);
-    drawerContent.appendChild(rowKeyword);
-    drawerContent.appendChild(noteKeyword);
-    drawerContent.appendChild(keywordSubBlock);
-    drawerContent.appendChild(captureSeparator);
-    drawerContent.appendChild(rowCapture);
-    drawerContent.appendChild(noteCapture);
-    drawerContent.appendChild(captureSubBlock);
-    drawerContent.appendChild(translationSeparator);
-    drawerContent.appendChild(row9);
-    drawerContent.appendChild(note9);
-    drawerContent.appendChild(translationProfileLabel);
-    drawerContent.appendChild(translationProfileSelect);
-    drawerContent.appendChild(translationProfileNote);
-    drawerContent.appendChild(translationTemplateLabel);
-    drawerContent.appendChild(translationTemplateArea);
-    drawerContent.appendChild(translationTemplateNote);
-    groupSettingCards(drawerContent);
+    // 비슷한 설정끼리 탭으로 묶는다
+    const autoTranslateRows = makeToggleRow('custom_preset_auto_translate', 'autoTranslateOnSave', L.autoTranslateOnSave, L.autoTranslateOnSaveNote);
+    const nameTranslateRows = makeToggleRow('custom_preset_translate_names', 'translatePromptNames', L.translatePromptNames, L.translatePromptNamesNote);
+    nameTranslateRows[0].querySelector('input').addEventListener('change', applyTranslatedNamesToList);
+    const settingTabs = [
+        ['toggle', L.settingsTabToggle, [row2, note2, row3, note3, rowGroup, noteGroup, row5, note5, cleanupBtn]],
+        ['prompt', L.settingsTabPrompt, [
+            row4, note4, rowSearch, noteSearch, ...editRows, row8, note8,
+            rowKeyword, noteKeyword, keywordSubBlock, rowCapture, noteCapture, captureSubBlock,
+        ]],
+        ['preset', L.settingsTabPreset, [row1, note1, rowSnapshot, noteSnapshot, row6, note6, row7, note7, rowPreview, notePreview]],
+        ['translate', L.settingsTabTranslate, [
+            row9, note9, translationProviderBlock, translationGoogleBlock,
+            translationProfileLabel, translationProfileSelect, translationProfileNote,
+            translationTemplateLabel, translationTemplateArea, translationTemplateNote,
+            translationViewBlock, ...nameTranslateRows, ...autoTranslateRows,
+        ]],
+    ];
+    const settingTabBar = document.createElement('div');
+    settingTabBar.className = 'custom_preset_settings_tabs';
+    drawerContent.appendChild(settingTabBar);
+    const showSettingTab = (active) => {
+        for (const button of settingTabBar.children) button.classList.toggle('active', button.dataset.tab === active);
+        for (const pane of drawerContent.querySelectorAll('.custom_preset_settings_pane')) {
+            pane.classList.toggle('active', pane.dataset.tab === active);
+        }
+    };
+    for (const [tab, label, nodes] of settingTabs) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'menu_button';
+        button.dataset.tab = tab;
+        button.textContent = label;
+        button.addEventListener('click', () => showSettingTab(tab));
+        settingTabBar.appendChild(button);
+
+        const pane = document.createElement('div');
+        pane.className = 'custom_preset_settings_pane';
+        pane.dataset.tab = tab;
+        for (const node of nodes) pane.appendChild(node);
+        groupSettingCards(pane);
+        drawerContent.appendChild(pane);
+    }
+    showSettingTab('toggle');
     drawer.appendChild(drawerHeader);
     drawer.appendChild(drawerContent);
     container.appendChild(drawer);
@@ -605,19 +717,11 @@ export function createExtensionSettingsMenu() {
         console.warn('[CustomPreset] Connection Manager not available:', e);
     }
 
-    // Initial visibility for translation sub-options
-    const subVisible = settings.showTranslateFeature ? '' : 'none';
-    translationProfileLabel.style.display = subVisible || 'block';
-    translationProfileSelect.style.display = subVisible;
-    translationProfileNote.style.display = subVisible;
-    translationTemplateLabel.style.display = subVisible || 'block';
-    translationTemplateArea.style.display = subVisible;
-    translationTemplateNote.style.display = subVisible;
+    syncTranslationSub();
 }
 
 // 체크박스 줄과 그 설명·하위 옵션을 카드 하나로 묶는다. 구분선은 카드 간격이 대신한다.
 function groupSettingCards(root) {
-    root.classList.add('custom_preset_settings');
     let card = null;
     for (const node of Array.from(root.children)) {
         if (node.tagName === 'HR') {
@@ -678,7 +782,10 @@ export function applyFeatureVisibility() {
         // 토글 관리와 스냅샷 버튼이 한 줄을 같이 쓴다. 둘 다 꺼졌을 때만 줄을 숨긴다.
         const showManage = isQuickToggleGroupFeatureEnabled();
         const showSnapshot = settings.showPresetSnapshotFeature !== false;
-        toggleGroupSection.style.display = showManage || showSnapshot ? '' : 'none';
+        const showBatch = !!settings.showTranslateFeature;
+        toggleGroupSection.style.display = showManage || showSnapshot || showBatch ? '' : 'none';
+        const batchBtn = document.getElementById('custom_preset_batch_translate_btn');
+        if (batchBtn) batchBtn.style.display = showBatch ? '' : 'none';
         const manageBtn = document.getElementById('custom_preset_toggle_group_manage_btn');
         if (manageBtn) manageBtn.style.display = showManage ? '' : 'none';
         const moveBtn = document.getElementById('custom_preset_toggle_move_btn');

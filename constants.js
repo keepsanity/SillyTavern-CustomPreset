@@ -62,6 +62,21 @@ export const FEATURE_DEFAULTS = {
     showKeywordTriggerFeature: false,
     // 프롬프트별로 따로 지정하지 않았을 때 쓰는 스캔 깊이 (최근 메시지 N개)
     keywordTriggerScanDepth: KEYWORD_TRIGGER_DEFAULT_DEPTH,
+    // 번역 방식: 'profile'(연결 프로필) / 'google'(구글 번역)
+    translationProvider: 'profile',
+    // 구글 번역 목표 언어 코드. 비우면 ST 화면 언어를 따른다.
+    translationGoogleLang: '',
+    // 저장할 때 본문이 바뀐 프롬프트의 번역을 다시 돌린다 (번역이 있던 것만)
+    autoTranslateOnSave: false,
+    // 본문과 함께 프롬프트 제목도 번역해 수정창과 목록에 보여준다
+    translatePromptNames: true,
     translationProfileId: '',
     translationPromptTemplate: '',
+    // 번역 보기 방식: 'modal'(따로 창) / 'inline'(원문 아래)
+    translationViewMode: 'modal',
+    // 프롬프트별 백업(이전 버전)과 저장 시 자동 백업
+    showPromptHistoryFeature: true,
+    autoPromptHistory: true,
+    // 프롬프트 수정창을 프롬프트/설정 탭으로 나누기
+    showPromptEditTabs: true,
 };

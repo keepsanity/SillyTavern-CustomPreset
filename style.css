@@ -1696,3 +1696,352 @@
     width: calc(100% - 20px);
     box-sizing: border-box;
 }
+
+/* ----- 프롬프트 수정창 탭 ----- */
+.custom_preset_edit_tabs {
+    display: flex;
+    gap: 6px;
+    margin-bottom: 8px;
+}
+
+.custom_preset_edit_tabs .menu_button {
+    flex: 1 1 0;
+    width: auto;
+    margin: 0;
+    justify-content: center;
+    opacity: 0.6;
+}
+
+.custom_preset_edit_tabs .menu_button.active {
+    opacity: 1;
+    border-color: var(--SmartThemeQuoteColor);
+    font-weight: 600;
+}
+
+.custom_preset_tabbed[data-cp-tab="prompt"] [data-cp-pane="settings"],
+.custom_preset_tabbed[data-cp-tab="settings"] [data-cp-pane="prompt"] {
+    display: none !important;
+}
+
+/* ----- 원문 아래 번역 ----- */
+.custom_preset_translation_inline {
+    margin-top: 8px;
+    padding: 8px 10px;
+    border: 1px solid var(--SmartThemeBorderColor);
+    border-radius: 8px;
+}
+
+.custom_preset_translation_inline_label {
+    font-weight: 600;
+    margin-bottom: 4px;
+}
+
+.custom_preset_translation_inline_stale {
+    margin-bottom: 4px;
+    font-size: 0.85em;
+    color: var(--warning, #c4554d);
+}
+
+.custom_preset_translation_inline_body {
+    white-space: pre-wrap;
+    word-break: break-word;
+    font-size: 0.95em;
+    line-height: 1.5;
+}
+
+/* ----- 프롬프트별 백업 ----- */
+.custom_preset_history_btn {
+    display: inline-flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 4px;
+    width: auto;
+    flex: 0 0 auto;
+}
+
+.custom_preset_history_desc,
+.custom_preset_batch_note {
+    margin: 8px 0;
+    font-size: 0.85em;
+    opacity: 0.75;
+    line-height: 1.4;
+}
+
+.custom_preset_history_list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.custom_preset_history_empty {
+    padding: 14px 0;
+    text-align: center;
+    opacity: 0.7;
+}
+
+.custom_preset_history_item {
+    border: 1px solid var(--SmartThemeBorderColor);
+    border-radius: 8px;
+    overflow: hidden;
+}
+
+.custom_preset_history_head {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 10px;
+    width: 100%;
+    padding: 9px 11px;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.custom_preset_history_when {
+    font-weight: 600;
+}
+
+.custom_preset_history_meta,
+.custom_preset_history_name {
+    opacity: 0.75;
+    font-size: 0.9em;
+}
+
+.custom_preset_history_name {
+    flex-basis: 100%;
+}
+
+.custom_preset_history_body {
+    padding: 0 11px 11px;
+}
+
+.custom_preset_history_modal .custom_preset_history_preview {
+    min-height: 160px;
+    max-height: 40vh;
+}
+
+.custom_preset_history_actions,
+.custom_preset_history_footer,
+.custom_preset_batch_footer {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    justify-content: flex-end;
+    margin-top: 10px;
+}
+
+/* ----- 일괄 번역 ----- */
+#custom_preset_toggle_group_section {
+    flex-wrap: wrap;
+}
+
+#custom_preset_batch_translate_btn {
+    flex-direction: row;
+    justify-content: center;
+    gap: 6px;
+    white-space: nowrap;
+    box-sizing: border-box;
+    flex: 1 1 auto;
+    width: auto;
+    margin: 0;
+}
+
+.custom_preset_batch_modal {
+    max-height: 85vh;
+    overflow-y: auto;
+}
+
+.custom_preset_batch_options {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 12px 0;
+}
+
+.custom_preset_batch_progress {
+    font-weight: 600;
+}
+
+.custom_preset_batch_bar {
+    height: 6px;
+    margin: 8px 0;
+    border-radius: 3px;
+    overflow: hidden;
+    background-color: color-mix(in srgb, var(--SmartThemeBodyColor) 15%, transparent);
+}
+
+.custom_preset_batch_bar > div {
+    height: 100%;
+    background-color: var(--SmartThemeQuoteColor);
+    transition: width 0.2s ease;
+}
+
+.custom_preset_batch_last {
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px solid var(--SmartThemeBorderColor);
+    font-size: 0.9em;
+}
+
+/* 수정창 본문 줄의 버튼은 확대·검색 버튼과 같은 크기로 맞춘다 */
+.custom_preset_translate_btn_group .custom_preset_translate_btn,
+#custom_preset_history_btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    min-width: 28px;
+    width: auto;
+    height: 24px;
+    margin: 0;
+    padding: 0 5px;
+    font-size: 0.85em;
+    line-height: 1;
+}
+
+#custom_preset_history_btn {
+    margin-left: 6px;
+}
+
+/* 설정 카드: 설명 글 바로 뒤에 오는 하위 항목은 띄운다 */
+.custom_preset_setting_card > small.notes + label:not(.checkbox_label),
+.custom_preset_setting_card > small.notes + div {
+    margin-top: 12px !important;
+}
+
+.custom_preset_setting_card > div + label:not(.checkbox_label) {
+    margin-top: 10px !important;
+}
+
+/* ----- 확장 설정 탭 ----- */
+.custom_preset_settings_tabs {
+    display: flex;
+    gap: 6px;
+    margin: 6px 0 8px;
+}
+
+.custom_preset_settings_tabs .menu_button {
+    flex: 1 1 0;
+    width: auto;
+    margin: 0;
+    padding: 6px 4px;
+    justify-content: center;
+    white-space: nowrap;
+    opacity: 0.6;
+}
+
+.custom_preset_settings_tabs .menu_button.active {
+    opacity: 1;
+    border-color: var(--SmartThemeQuoteColor);
+    font-weight: 600;
+}
+
+.custom_preset_settings_pane:not(.active) {
+    display: none;
+}
+
+/* 버튼 줄이 위, 토글 프리셋이 아래 */
+#custom_preset_toggle_group_section {
+    margin-top: 15px;
+}
+
+#custom_preset_toggle_group_section:not([style*="display: none"]) + #custom_preset_toggle_preset_section {
+    margin-top: 0;
+}
+
+/* 버튼 네 개가 한 줄에 안 들어가는 좁은 패널에서는 두 개씩 두 줄로 맞춘다 */
+#custom_preset_container {
+    container-type: inline-size;
+}
+
+@container (max-width: 420px) {
+    #custom_preset_toggle_group_section:has(#custom_preset_batch_translate_btn:not([style*="display: none"])) {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+    }
+
+    #custom_preset_toggle_group_section[style*="display: none"] {
+        display: none;
+    }
+}
+
+/* 일괄 번역 창 배치 */
+.custom_preset_batch_modal h3 {
+    margin-bottom: 12px;
+}
+
+.custom_preset_batch_choice {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    width: 100%;
+    padding: 10px 12px;
+    border: 1px solid var(--SmartThemeBorderColor);
+    border-radius: 8px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    opacity: 0.65;
+}
+
+.custom_preset_batch_choice.active {
+    opacity: 1;
+    border-color: var(--SmartThemeQuoteColor);
+    background-color: color-mix(in srgb, var(--SmartThemeQuoteColor) 12%, transparent);
+    font-weight: 600;
+}
+
+.custom_preset_batch_choice_count {
+    flex: 0 0 auto;
+    opacity: 0.8;
+}
+
+.custom_preset_batch_check {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 4px 0 0;
+}
+
+.custom_preset_batch_check input {
+    flex: 0 0 auto;
+    margin: 0;
+}
+
+.custom_preset_batch_summary {
+    padding: 10px 12px;
+    border-radius: 8px;
+    background-color: color-mix(in srgb, var(--SmartThemeBodyColor) 7%, transparent);
+    font-weight: 600;
+}
+
+.custom_preset_batch_footer .menu_button,
+.custom_preset_history_footer .menu_button,
+.custom_preset_history_actions .menu_button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+}
+
+/* ----- 번역된 제목 ----- */
+.custom_preset_translated_name {
+    margin-top: 3px;
+    font-size: 0.9em;
+    opacity: 0.75;
+}
+
+.custom_preset_list_translated_name {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 0.82em;
+    line-height: 1.3;
+    opacity: 0.65;
+}

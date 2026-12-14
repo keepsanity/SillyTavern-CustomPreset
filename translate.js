@@ -1,21 +1,51 @@
-// 프롬프트 번역. 커넥션 프로파일로 번역을 돌리고 결과를 사용자별 JSON 파일에 저장한다.
+// 프롬프트 번역. 연결 프로필로 번역을 돌리고 결과를 사용자별 JSON 파일에 저장한다.
+import { getRequestHeaders } from '../../../../script.js';
+import { getCurrentLocale } from '../../../i18n.js';
 import { getFeatureSettings } from './settings-store.js';
 import { L } from './translations.js';
 
 import { getStoredTranslations, updateStoredTranslations } from './translation-storage.js';
 
-function getStoredTranslation(promptId) {
+export function getStoredTranslation(promptId) {
     const entry = getStoredTranslations()[promptId];
     return entry?.translated ? entry : null;
 }
 
-async function setStoredTranslation(promptId, original, translated) {
+// 저장된 번역이 지금 원문과 맞는지
+export function isTranslationCurrent(entry, content) {
+    return !!entry?.translated && (entry.original || '').trim() === (content || '').trim();
+}
+
+export async function saveTranslations(entries, { refreshList = true } = {}) {
     await updateStoredTranslations(data => {
-        Object.defineProperty(data, promptId, {
-            value: { original, translated, translatedAt: Date.now() },
-            enumerable: true, writable: true, configurable: true,
-        });
+        for (const [promptId, value] of Object.entries(entries)) {
+            Object.defineProperty(data, promptId, { value, enumerable: true, writable: true, configurable: true });
+        }
     });
+    if (refreshList) applyTranslatedNamesToList();
+}
+
+export function isNameTranslationEnabled() {
+    const settings = getFeatureSettings();
+    return !!settings.showTranslateFeature && settings.translatePromptNames !== false;
+}
+
+function hasCurrentName(entry, name) {
+    return !!entry?.translatedName && entry.name === name;
+}
+
+// 본문이나 제목 중 다시 번역할 게 있는지
+export function needsTranslation(entry, { name, content }, wantName) {
+    if (!isTranslationCurrent(entry, content)) return true;
+    return !!wantName && !!(name || '').trim() && !hasCurrentName(entry, name);
+}
+
+// "<title>…</title><body>…</body>" 응답에서 제목과 본문을 갈라낸다. 형식이 깨졌으면 null.
+export function parseTitledTranslation(text) {
+    const match = /^\s*<title>([\s\S]*?)<\/title>\s*<body>([\s\S]*?)<\/body>\s*$/.exec(text || '');
+    const name = match?.[1].replace(/\s*\n\s*/g, ' ').trim();
+    const content = match?.[2].trim();
+    return name && content ? { name, content } : null;
 }
 
 async function deleteStoredTranslation(promptId) {
@@ -26,65 +56,290 @@ function buildTranslationPrompt(content) {
     const settings = getFeatureSettings();
     const template = (settings.translationPromptTemplate || '').trim() || L.translationDefault;
     if (template.includes('{content}')) {
-        return template.replace('{content}', content);
+        return template.replace('{content}', () => content);
     }
     return `${template}\n\n${content}`;
 }
 
+function splitPieces(text, separator) {
+    const parts = text.split(separator);
+    const out = [];
+    for (let i = 0; i < parts.length; i += 2) out.push({ text: parts[i], sep: parts[i + 1] ?? '' });
+    return out;
+}
+
+// 긴 원문을 문단(안 되면 줄) 경계에서 나눈다. 조각을 이어 붙이면 원문과 같다.
+export function splitForTranslation(text, limit = 8000) {
+    if (text.length <= limit) return [{ text, sep: '' }];
+    const units = splitPieces(text, /(\n{2,})/).flatMap(unit => {
+        if (unit.text.length <= limit) return [unit];
+        const lines = splitPieces(unit.text, /(\n)/);
+        lines[lines.length - 1].sep += unit.sep;
+        return lines;
+    }).flatMap(unit => {
+        // 줄바꿈이 없는 긴 줄은 공백에서 자른다
+        if (unit.text.length <= limit) return [unit];
+        const parts = [];
+        let rest = unit.text;
+        while (rest.length > limit) {
+            const space = rest.lastIndexOf(' ', limit);
+            const cut = space > limit / 2 ? space + 1 : limit;
+            parts.push({ text: rest.slice(0, cut), sep: '' });
+            rest = rest.slice(cut);
+        }
+        parts.push({ text: rest, sep: unit.sep });
+        return parts;
+    });
+    const chunks = [];
+    let current = null;
+    for (const unit of units) {
+        if (current && current.text.length + current.sep.length + unit.text.length <= limit) {
+            current.text += current.sep + unit.text;
+            current.sep = unit.sep;
+        } else {
+            if (current) chunks.push(current);
+            current = { ...unit };
+        }
+    }
+    if (current) chunks.push(current);
+    return chunks;
+}
+
+export function isGoogleTranslation() {
+    return getFeatureSettings().translationProvider === 'google';
+}
+
+// 한 번에 보내는 글자 수. 구글은 요청당 한계가 낮다.
+export function getTranslationChunkLimit() {
+    return isGoogleTranslation() ? 4000 : 8000;
+}
+
+export function getGoogleTargetLanguage() {
+    const custom = (getFeatureSettings().translationGoogleLang || '').trim();
+    if (custom) return custom;
+    const locale = String(getCurrentLocale?.() || '').toLowerCase();
+    if (locale.startsWith('zh')) return locale === 'zh-tw' ? 'zh-TW' : 'zh-CN';
+    return locale.split('-')[0] || 'ko';
+}
+
+// 구글이 매크로·태그를 번역하지 못하게 번호표로 바꿔 둔다
+export function protectTranslationTokens(text) {
+    const tokens = [];
+    const masked = text.replace(/\{\{[^{}]*\}\}|<\/?[A-Za-z][^<>\n]*>/g, (match) => {
+        tokens.push(match);
+        return `⟦${tokens.length - 1}⟧`;
+    });
+    return { masked, tokens };
+}
+
+export function restoreTranslationTokens(text, tokens) {
+    return text.replace(/⟦\s*(\d+)\s*⟧/g, (match, index) => tokens[Number(index)] ?? match);
+}
+
+async function requestGoogleChunk(text, signal) {
+    const { masked, tokens } = protectTranslationTokens(text);
+    const response = await fetch('/api/translate/google', {
+        method: 'POST',
+        headers: getRequestHeaders(),
+        body: JSON.stringify({ text: masked, lang: getGoogleTargetLanguage() }),
+        signal: signal ?? undefined,
+    });
+    if (!response.ok) throw new Error(`Google ${response.status}`);
+    const translated = restoreTranslationTokens(await response.text(), tokens).trim();
+    if (!translated) throw new Error('empty response');
+    // 연달아 보내면 구글이 잠깐 막는다
+    await new Promise(resolve => setTimeout(resolve, 300));
+    return translated;
+}
+
+// 번역을 못 돌리는 이유가 있으면 그 안내문을 돌려준다
+export function getTranslationBlocker() {
+    if (isGoogleTranslation()) return null;
+    if (!getFeatureSettings().translationProfileId) return L.translateNoProfile;
+    const context = (typeof SillyTavern !== 'undefined' && SillyTavern.getContext) ? SillyTavern.getContext() : null;
+    if (!context?.ConnectionManagerRequestService) return L.translateNoConnectionManager;
+    return null;
+}
+
+async function requestChunk(text, signal, titled = false) {
+    if (isGoogleTranslation()) return requestGoogleChunk(text, signal);
+    const context = SillyTavern.getContext();
+    const messages = [
+        { role: 'system', content: 'You are a professional translator. Output ONLY the translated text without any commentary.'
+            + (titled ? ' The input has a <title> part and a <body> part. Translate both and keep the <title>, </title>, <body> and </body> tags exactly as they are.' : '') },
+        { role: 'user', content: buildTranslationPrompt(text) },
+    ];
+    const response = await context.ConnectionManagerRequestService.sendRequest(
+        getFeatureSettings().translationProfileId,
+        messages,
+        32000,
+        { stream: false, signal, extractData: true, includePreset: false, includeInstruct: false },
+    );
+
+    let translated = '';
+    if (typeof response === 'string') {
+        translated = response;
+    } else if (response?.choices?.[0]?.message) {
+        translated = response.choices[0].message.content || '';
+    } else {
+        translated = response?.content || response?.message || '';
+    }
+    translated = (translated || '').trim();
+    if (!translated) throw new Error('empty response');
+    return translated;
+}
+
+// 번역문만 돌려준다. 저장은 부르는 쪽이 한다.
+export async function requestTranslation(content, signal = null) {
+    const blocker = getTranslationBlocker();
+    if (blocker) throw new Error(blocker);
+    let out = '';
+    for (const chunk of splitForTranslation(content, getTranslationChunkLimit())) {
+        if (signal?.aborted) throw new Error('aborted');
+        out += (chunk.text.trim() ? await requestChunk(chunk.text, signal) : chunk.text) + chunk.sep;
+    }
+    return out.trim();
+}
+
+// 제목과 본문을 번역해 저장할 항목을 만든다. previous에서 아직 맞는 쪽은 다시 번역하지 않는다.
+export async function translatePromptEntry({ name, content }, previous = null, signal = null) {
+    const wantName = isNameTranslationEnabled() && !!(name || '').trim();
+    const needContent = !isTranslationCurrent(previous, content);
+    const needName = wantName && !hasCurrentName(previous, name);
+    let translated = needContent ? null : previous.translated;
+    let translatedName = needName ? null : (wantName ? previous.translatedName : '');
+
+    // AI 번역은 제목과 본문을 한 요청에 묶는다. 형식이 깨지면 아래에서 따로 보낸다.
+    if (needContent && needName && !isGoogleTranslation() && !getTranslationBlocker()
+        && splitForTranslation(content, getTranslationChunkLimit()).length === 1) {
+        const parsed = parseTitledTranslation(await requestChunk(`<title>${name}</title>\n<body>\n${content}\n</body>`, signal, true));
+        if (parsed) {
+            translated = parsed.content;
+            translatedName = parsed.name;
+        }
+    }
+    if (translated === null) translated = await requestTranslation(content, signal);
+    if (translatedName === null) translatedName = (await requestTranslation(name, signal)).replace(/\s*\n\s*/g, ' ');
+
+    const entry = { original: content, translated, translatedAt: Date.now() };
+    if (translatedName) {
+        entry.name = name;
+        entry.translatedName = translatedName;
+    }
+    return entry;
+}
+
+function getPopupPromptName() {
+    return document.getElementById('completion_prompt_manager_popup_entry_form_name')?.value || '';
+}
+
+// 수정창 이름 칸 아래에 번역된 제목을 보여준다
+function renderNameTranslation(promptId) {
+    document.getElementById('custom_preset_translated_name')?.remove();
+    const nameInput = document.getElementById('completion_prompt_manager_popup_entry_form_name');
+    const entry = promptId && isNameTranslationEnabled() ? getStoredTranslation(promptId) : null;
+    if (!nameInput || !entry?.translatedName) return;
+    const line = document.createElement('div');
+    line.id = 'custom_preset_translated_name';
+    line.className = 'custom_preset_translated_name';
+    line.textContent = entry.translatedName;
+    nameInput.insertAdjacentElement('afterend', line);
+}
+
+// 프롬프트 매니저 목록의 이름 아래에 번역된 제목을 붙인다. 바뀐 줄만 건드린다.
+export function applyTranslatedNamesToList() {
+    const show = isNameTranslationEnabled();
+    for (const row of document.querySelectorAll('#completion_prompt_manager_list li[data-pm-identifier]')) {
+        const cell = row.querySelector('.completion_prompt_manager_prompt_name');
+        if (!cell) continue;
+        const entry = show ? getStoredTranslations()[row.dataset.pmIdentifier] : null;
+        const text = entry?.translatedName && entry.name === cell.dataset.pmName ? entry.translatedName : '';
+        const existing = cell.querySelector('.custom_preset_list_translated_name');
+        if (!text) {
+            existing?.remove();
+        } else if (!existing) {
+            const line = document.createElement('small');
+            line.className = 'custom_preset_list_translated_name';
+            line.textContent = text;
+            cell.appendChild(line);
+        } else if (existing.textContent !== text) {
+            existing.textContent = text;
+        }
+    }
+}
+
 async function translatePromptContent(promptId, content) {
-    const settings = getFeatureSettings();
-    const profileId = settings.translationProfileId;
-    if (!profileId) {
-        toastr.warning(L.translateNoProfile);
+    const blocker = getTranslationBlocker();
+    if (blocker) {
+        toastr.warning(blocker);
         return null;
     }
-
-    const trimmed = (content || '').trim();
-    if (!trimmed) {
+    if (!(content || '').trim()) {
         toastr.warning(L.translateEmpty);
         return null;
     }
 
-    const context = (typeof SillyTavern !== 'undefined' && SillyTavern.getContext) ? SillyTavern.getContext() : null;
-    if (!context?.ConnectionManagerRequestService) {
-        toastr.error(L.translateNoConnectionManager);
-        return null;
-    }
-
     try {
-        const userPrompt = buildTranslationPrompt(content);
-        const messages = [
-            { role: 'system', content: 'You are a professional translator. Output ONLY the translated text without any commentary.' },
-            { role: 'user', content: userPrompt },
-        ];
-
-        const response = await context.ConnectionManagerRequestService.sendRequest(
-            profileId,
-            messages,
-            32000,
-            { stream: false, extractData: true, includePreset: false, includeInstruct: false },
-        );
-
-        let translated = '';
-        if (typeof response === 'string') {
-            translated = response;
-        } else if (response?.choices?.[0]?.message) {
-            translated = response.choices[0].message.content || '';
-        } else {
-            translated = response?.content || response?.message || '';
-        }
-
-        translated = (translated || '').trim();
-        if (!translated) throw new Error('empty response');
-
-        await setStoredTranslation(promptId, content, translated);
+        const entry = await translatePromptEntry({ name: getPopupPromptName(), content });
+        await saveTranslations({ [promptId]: entry });
         toastr.success(L.translateSuccess);
-        return translated;
+        return entry.translated;
     } catch (err) {
         console.error('[CustomPreset] Translation failed:', err);
         toastr.error(L.translateFailed(err.message || String(err)));
         return null;
     }
+}
+
+// 저장 직전에 부른다. 번역이 있던 프롬프트의 본문이 바뀌면 뒤에서 다시 번역한다.
+export function retranslateAfterSave(promptId) {
+    const settings = getFeatureSettings();
+    if (!settings.showTranslateFeature || !settings.autoTranslateOnSave) return;
+    const textarea = document.getElementById('completion_prompt_manager_popup_entry_form_prompt');
+    const entry = getStoredTranslation(promptId);
+    const content = textarea?.value ?? '';
+    const source = { name: getPopupPromptName(), content };
+    if (!entry || textarea?.disabled || !content.trim() || !needsTranslation(entry, source, isNameTranslationEnabled())) return;
+    if (getTranslationBlocker()) return;
+    translatePromptEntry(source, entry)
+        .then(next => saveTranslations({ [promptId]: next }))
+        .catch(err => {
+            console.error('[CustomPreset] Auto translation failed:', err);
+            toastr.error(L.translateFailed(err.message || String(err)));
+        });
+}
+
+// 원문 아래에 번역을 같이 보여준다 (보기 방식이 '원문 아래'일 때만)
+function renderInlineTranslation(promptId) {
+    document.getElementById('custom_preset_translation_inline')?.remove();
+    const settings = getFeatureSettings();
+    if (!settings.showTranslateFeature || settings.translationViewMode !== 'inline') return;
+    const textarea = document.getElementById('completion_prompt_manager_popup_entry_form_prompt');
+    const entry = promptId ? getStoredTranslation(promptId) : null;
+    if (!textarea || !entry) return;
+
+    const block = document.createElement('div');
+    block.id = 'custom_preset_translation_inline';
+    block.className = 'custom_preset_translation_inline';
+
+    const label = document.createElement('div');
+    label.className = 'custom_preset_translation_inline_label';
+    label.textContent = L.translationInlineLabel;
+    block.appendChild(label);
+
+    if (!isTranslationCurrent(entry, textarea.value)) {
+        const stale = document.createElement('div');
+        stale.className = 'custom_preset_translation_inline_stale';
+        stale.textContent = L.translationStale;
+        block.appendChild(stale);
+    }
+
+    const body = document.createElement('div');
+    body.className = 'custom_preset_translation_inline_body';
+    body.textContent = entry.translated;
+    block.appendChild(body);
+
+    textarea.insertAdjacentElement('afterend', block);
 }
 
 function showTranslationModal(promptId, promptName) {
@@ -191,11 +446,13 @@ export function ensureTranslateButtonInPopup() {
     const existing = document.getElementById('custom_preset_translate_btn_group');
     if (existing) existing.remove();
 
-    if (!getFeatureSettings().showTranslateFeature) return;
-
     const saveBtn = document.getElementById('completion_prompt_manager_popup_entry_form_save');
     const promptId = saveBtn?.dataset?.pmPrompt;
-    if (!promptId) return;
+    if (!getFeatureSettings().showTranslateFeature || !promptId) {
+        renderInlineTranslation(null);
+        renderNameTranslation(null);
+        return;
+    }
 
     const btnGroup = document.createElement('span');
     btnGroup.id = 'custom_preset_translate_btn_group';
@@ -203,6 +460,8 @@ export function ensureTranslateButtonInPopup() {
 
     const renderButtons = () => {
         btnGroup.innerHTML = '';
+        renderInlineTranslation(promptId);
+        renderNameTranslation(promptId);
         const current = getStoredTranslation(promptId);
 
         if (!current) {
