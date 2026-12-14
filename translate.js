@@ -4,11 +4,36 @@ import { getCurrentLocale } from '../../../i18n.js';
 import { getFeatureSettings } from './settings-store.js';
 import { L } from './translations.js';
 
-import { getStoredTranslations, updateStoredTranslations } from './translation-storage.js';
+import { promptManager } from '../../../openai.js';
+import { getActivePresetName } from './preset-utils.js';
+import { SHARED_TRANSLATIONS, getStoredTranslations, updateStoredTranslations } from './translation-storage.js';
 
-export function getStoredTranslation(promptId) {
-    const entry = getStoredTranslations()[promptId];
-    return entry?.translated ? entry : null;
+function setOwn(target, key, value) {
+    Object.defineProperty(target, key, { value, enumerable: true, writable: true, configurable: true });
+}
+
+function ownEntry(all, presetName, promptId) {
+    const bucket = Object.hasOwn(all, presetName) ? all[presetName] : null;
+    return bucket && Object.hasOwn(bucket, promptId) ? bucket[promptId] : null;
+}
+
+// 이 프리셋의 번역을 찾는다. 없으면 같은 ID이고 본문이 똑같은 다른 프리셋의 번역을 빌려 쓴다.
+// 이 프리셋에 항목이 있는데 번역문이 비어 있으면 지운 것이므로 빌려 쓰지 않는다.
+export function findTranslation(all, presetName, promptId, content) {
+    const own = ownEntry(all, presetName, promptId);
+    if (own) return own.translated ? own : null;
+    if (typeof content !== 'string' || !content.trim()) return null;
+    for (const name of Object.keys(all)) {
+        if (name === presetName) continue;
+        const entry = ownEntry(all, name, promptId);
+        if (entry?.translated && entry.original.trim() === content.trim()) return entry;
+    }
+    return null;
+}
+
+export function getStoredTranslation(promptId, presetName = getActivePresetName(), content = undefined) {
+    const source = content === undefined ? promptManager?.getPromptById?.(promptId)?.content : content;
+    return findTranslation(getStoredTranslations(), presetName, promptId, source);
 }
 
 // 저장된 번역이 지금 원문과 맞는지
@@ -16,13 +41,42 @@ export function isTranslationCurrent(entry, content) {
     return !!entry?.translated && (entry.original || '').trim() === (content || '').trim();
 }
 
-export async function saveTranslations(entries, { refreshList = true } = {}) {
+export async function saveTranslations(entries, { refreshList = true, presetName = getActivePresetName() } = {}) {
     await updateStoredTranslations(data => {
-        for (const [promptId, value] of Object.entries(entries)) {
-            Object.defineProperty(data, promptId, { value, enumerable: true, writable: true, configurable: true });
-        }
+        if (!Object.hasOwn(data, presetName)) setOwn(data, presetName, {});
+        for (const [promptId, value] of Object.entries(entries)) setOwn(data[presetName], promptId, value);
     });
     if (refreshList) applyTranslatedNamesToList();
+}
+
+// 프리셋 이름이 바뀌면 번역 묶음도 따라간다
+export async function onTranslationPresetRenamed(oldName, newName) {
+    if (!oldName || !newName || oldName === newName || !Object.hasOwn(getStoredTranslations(), oldName)) return;
+    try {
+        await updateStoredTranslations(data => {
+            setOwn(data, newName, { ...data[oldName], ...(Object.hasOwn(data, newName) ? data[newName] : {}) });
+            delete data[oldName];
+        });
+    } catch (error) {
+        console.error('[CustomPreset] Translation rename follow failed:', error);
+    }
+}
+
+// 프리셋이 지워지면 그 번역은 공용 묶음으로 넘겨, 같은 본문을 쓰는 다른 프리셋이 계속 빌려 쓰게 한다
+export async function onTranslationPresetDeleted(name) {
+    if (!name || !Object.hasOwn(getStoredTranslations(), name)) return;
+    try {
+        await updateStoredTranslations(data => {
+            const shared = Object.hasOwn(data, SHARED_TRANSLATIONS) ? data[SHARED_TRANSLATIONS] : {};
+            for (const [promptId, entry] of Object.entries(data[name])) {
+                if (entry.translated) setOwn(shared, promptId, entry);
+            }
+            setOwn(data, SHARED_TRANSLATIONS, shared);
+            delete data[name];
+        });
+    } catch (error) {
+        console.error('[CustomPreset] Translation delete follow failed:', error);
+    }
 }
 
 export function isNameTranslationEnabled() {
@@ -49,7 +103,17 @@ export function parseTitledTranslation(text) {
 }
 
 async function deleteStoredTranslation(promptId) {
-    await updateStoredTranslations(data => { delete data[promptId]; });
+    const presetName = getActivePresetName();
+    const content = promptManager?.getPromptById?.(promptId)?.content;
+    await updateStoredTranslations(data => {
+        if (Object.hasOwn(data, presetName)) delete data[presetName][promptId];
+        // 다른 프리셋 번역이 다시 빌려와지지 않게 빈 항목을 남긴다
+        if (findTranslation(data, presetName, promptId, content)) {
+            if (!Object.hasOwn(data, presetName)) setOwn(data, presetName, {});
+            setOwn(data[presetName], promptId, { original: typeof content === 'string' ? content : '', translated: '', translatedAt: Date.now() });
+        }
+    });
+    applyTranslatedNamesToList();
 }
 
 function buildTranslationPrompt(content) {
@@ -274,7 +338,7 @@ export function applyTranslatedNamesToList() {
     for (const row of document.querySelectorAll('#completion_prompt_manager_list li[data-pm-identifier]')) {
         const cell = row.querySelector('.completion_prompt_manager_prompt_name');
         if (!cell) continue;
-        const entry = show ? getStoredTranslations()[row.dataset.pmIdentifier] : null;
+        const entry = show ? getStoredTranslation(row.dataset.pmIdentifier) : null;
         const text = entry?.name === cell.dataset.pmName && isDistinctName(entry.translatedName, entry.name) ? entry.translatedName : '';
         const existing = cell.querySelector('.custom_preset_list_translated_name');
         if (!text) {

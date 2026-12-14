@@ -22,7 +22,7 @@ import { ensureCodeBlockCaptureButtons, hideCaptureMenu, hideSelectionCaptureBut
 import { bindInterceptListeners, createPromptInterceptMenuItem, observePromptManagerHeader, onPromptManagerRendered, updatePromptInterceptMenuState } from './preview-intercept.js';
 import { createUI, isCustomizerPanelOpen, populatePresetSelect } from './customizer-panel.js';
 import { observePromptPopupChanges } from './prompt-popup.js';
-import { applyTranslatedNamesToList } from './translate.js';
+import { applyTranslatedNamesToList, onTranslationPresetDeleted, onTranslationPresetRenamed } from './translate.js';
 import { applyFeatureVisibility, createExtensionSettingsMenu } from './settings-ui.js';
 
 /**
@@ -104,6 +104,7 @@ async function init() {
             if (data?.apiId !== 'openai') return;
             onPresetRenamed(data.oldName, data.newName);
             onPromptHistoryPresetRenamed(data.oldName, data.newName);
+            onTranslationPresetRenamed(data.oldName, data.newName);
         });
     }
     if (event_types.PRESET_DELETED) {
@@ -111,6 +112,7 @@ async function init() {
             if (data?.apiId !== 'openai') return;
             onPresetDeleted(data.name);
             onPromptHistoryPresetDeleted(data.name);
+            onTranslationPresetDeleted(data.name);
         });
     }
 

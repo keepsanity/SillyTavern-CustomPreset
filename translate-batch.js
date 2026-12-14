@@ -1,5 +1,6 @@
 // 프리셋 일괄 번역. 프롬프트를 하나씩 순서대로 번역하고, 창을 닫아도 계속 돈다.
 import { promptManager } from '../../../openai.js';
+import { getActivePresetName } from './preset-utils.js';
 import { getFeatureSettings } from './settings-store.js';
 import { applyTranslatedNamesToList, getStoredTranslation, getTranslationBlocker, getTranslationChunkLimit, isGoogleTranslation, isNameTranslationEnabled, needsTranslation, saveTranslations, translatePromptEntry, splitForTranslation } from './translate.js';
 import { L } from './translations.js';
@@ -60,13 +61,15 @@ async function runBatch(targets, force) {
         total: targets.length, done: 0, ok: 0, failed: [], running: true,
         cancelled: false, stopReason: '', current: '', controller: new AbortController(),
     };
+    // 도중에 다른 프리셋으로 바꿔도 시작한 프리셋에 저장한다
+    const presetName = getActivePresetName();
     job = current;
     const buffer = {};
     let failuresInARow = 0;
     const flush = async () => {
         const ids = Object.keys(buffer);
         if (!ids.length) return;
-        await saveTranslations({ ...buffer }, { refreshList: false });
+        await saveTranslations({ ...buffer }, { refreshList: false, presetName });
         for (const id of ids) delete buffer[id];
     };
 
@@ -75,7 +78,7 @@ async function runBatch(targets, force) {
         current.current = target.label;
         emit();
         try {
-            const entry = await translatePromptEntry(target, force ? null : getStoredTranslation(target.id), current.controller.signal);
+            const entry = await translatePromptEntry(target, force ? null : getStoredTranslation(target.id, presetName, target.content), current.controller.signal);
             if (current.cancelled) break;
             buffer[target.id] = entry;
             current.ok += 1;
