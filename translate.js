@@ -69,7 +69,8 @@ export async function onTranslationPresetDeleted(name) {
         await updateStoredTranslations(data => {
             const shared = Object.hasOwn(data, SHARED_TRANSLATIONS) ? data[SHARED_TRANSLATIONS] : {};
             for (const [promptId, entry] of Object.entries(data[name])) {
-                if (entry.translated) setOwn(shared, promptId, entry);
+                // 공용 묶음에 이미 있는 번역은 다른 프리셋이 쓰고 있을 수 있어 덮어쓰지 않는다
+                if (entry.translated && !Object.hasOwn(shared, promptId)) setOwn(shared, promptId, entry);
             }
             setOwn(data, SHARED_TRANSLATIONS, shared);
             delete data[name];
@@ -369,9 +370,11 @@ async function translatePromptContent(promptId, content) {
         return null;
     }
 
+    // 번역이 끝나기 전에 프리셋을 바꿔도 시작한 프리셋에 저장한다
+    const presetName = getActivePresetName();
     try {
         const entry = await translatePromptEntry({ name: getPopupPromptName(), content });
-        await saveTranslations({ [promptId]: entry });
+        await saveTranslations({ [promptId]: entry }, { presetName });
         toastr.success(L.translateSuccess);
         return entry.translated;
     } catch (err) {
@@ -391,8 +394,9 @@ export function retranslateAfterSave(promptId) {
     const source = { name: getPopupPromptName(), content };
     if (!entry || textarea?.disabled || !content.trim() || !needsTranslation(entry, source, isNameTranslationEnabled())) return;
     if (getTranslationBlocker()) return;
+    const presetName = getActivePresetName();
     translatePromptEntry(source, entry)
-        .then(next => saveTranslations({ [promptId]: next }))
+        .then(next => saveTranslations({ [promptId]: next }, { presetName }))
         .catch(err => {
             console.error('[CustomPreset] Auto translation failed:', err);
             toastr.error(L.translateFailed(err.message || String(err)));
