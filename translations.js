@@ -411,6 +411,8 @@ export const L = {
     get batchRestart() { return translate("Translate again", "CustomPreset.batchRestart"); },
     get translatePromptNames() { return translate("Translate prompt titles too", "CustomPreset.translatePromptNames"); },
     get translatePromptNamesNote() { return translate("Translates the prompt name along with its content and shows it under the name in the edit window and in the prompt list. The real name is not changed.", "CustomPreset.translatePromptNamesNote"); },
+    get showTranslatedNamesInList() { return translate("Show translated titles in the prompt list", "CustomPreset.showTranslatedNamesInList"); },
+    get showTranslatedNamesInListNote() { return translate("When off, the prompt list shows only the original names. The translated title still appears in the edit window.", "CustomPreset.showTranslatedNamesInListNote"); },
     get translationEdited() { return translate("Saved the edited translation.", "CustomPreset.translationEdited"); },
     get translationEditSave() { return translate("Save translation", "CustomPreset.translationEditSave"); },
     get translatedNamePlaceholder() { return translate("Translated title", "CustomPreset.translatedNamePlaceholder"); },

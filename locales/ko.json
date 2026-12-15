@@ -402,6 +402,8 @@
     "CustomPreset.batchRestart": "전부 다시 번역",
     "CustomPreset.translatePromptNames": "제목도 번역",
     "CustomPreset.translatePromptNamesNote": "본문을 번역할 때 프롬프트 제목도 같이 번역해 수정창과 프롬프트 목록의 이름 아래에 보여줍니다. 실제 이름은 바뀌지 않습니다.",
+    "CustomPreset.showTranslatedNamesInList": "목록에 번역 제목 표시",
+    "CustomPreset.showTranslatedNamesInListNote": "끄면 프롬프트 목록에는 원래 이름만 나옵니다. 수정창에서는 번역 제목이 그대로 보입니다.",
     "CustomPreset.translationEdited": "고친 번역을 저장했습니다.",
     "CustomPreset.translationEditSave": "번역 저장",
     "CustomPreset.translatedNamePlaceholder": "번역 제목"

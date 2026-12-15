@@ -655,6 +655,8 @@ export function createExtensionSettingsMenu() {
     const autoTranslateRows = makeToggleRow('custom_preset_auto_translate', 'autoTranslateOnSave', L.autoTranslateOnSave, L.autoTranslateOnSaveNote);
     const nameTranslateRows = makeToggleRow('custom_preset_translate_names', 'translatePromptNames', L.translatePromptNames, L.translatePromptNamesNote);
     nameTranslateRows[0].querySelector('input').addEventListener('change', applyTranslatedNamesToList);
+    const nameListRows = makeToggleRow('custom_preset_translated_names_in_list', 'showTranslatedNamesInList', L.showTranslatedNamesInList, L.showTranslatedNamesInListNote);
+    nameListRows[0].querySelector('input').addEventListener('change', applyTranslatedNamesToList);
     const settingTabs = [
         ['toggle', L.settingsTabToggle, [row2, note2, row3, note3, rowGroup, noteGroup, row5, note5, cleanupBtn]],
         ['prompt', L.settingsTabPrompt, [
@@ -666,7 +668,7 @@ export function createExtensionSettingsMenu() {
             row9, note9, translationProviderBlock, translationGoogleBlock,
             translationProfileLabel, translationProfileSelect, translationProfileNote,
             translationTemplateLabel, translationTemplateArea, translationTemplateNote,
-            translationViewBlock, ...nameTranslateRows, ...autoTranslateRows,
+            translationViewBlock, ...nameTranslateRows, ...nameListRows, ...autoTranslateRows,
         ]],
     ];
     const settingTabBar = document.createElement('div');

@@ -335,7 +335,7 @@ function renderNameTranslation(promptId) {
 
 // 프롬프트 매니저 목록의 이름 아래에 번역된 제목을 붙인다. 바뀐 줄만 건드린다.
 export function applyTranslatedNamesToList() {
-    const show = isNameTranslationEnabled();
+    const show = isNameTranslationEnabled() && getFeatureSettings().showTranslatedNamesInList !== false;
     for (const row of document.querySelectorAll('#completion_prompt_manager_list li[data-pm-identifier]')) {
         const cell = row.querySelector('.completion_prompt_manager_prompt_name');
         if (!cell) continue;

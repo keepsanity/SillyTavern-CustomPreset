@@ -70,6 +70,8 @@ export const FEATURE_DEFAULTS = {
     autoTranslateOnSave: false,
     // 본문과 함께 프롬프트 제목도 번역해 수정창과 목록에 보여준다
     translatePromptNames: true,
+    // 번역된 제목을 프롬프트 목록에도 보여줄지 (수정창에는 항상 보인다)
+    showTranslatedNamesInList: true,
     translationProfileId: '',
     translationPromptTemplate: '',
     // 번역 보기 방식: 'modal'(따로 창) / 'inline'(원문 아래)
