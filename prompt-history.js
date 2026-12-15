@@ -137,11 +137,15 @@ function showPromptHistoryModal(promptId) {
 
     const overlay = document.createElement('div');
     overlay.className = 'custom_preset_position_modal_overlay';
+    // 그림자는 바깥 틀에, 스크롤은 안쪽에 둔다
+    const frame = document.createElement('div');
+    frame.className = 'custom_preset_position_modal custom_preset_compare_modal custom_preset_history_modal';
     const modal = document.createElement('div');
-    modal.className = 'custom_preset_position_modal custom_preset_compare_modal custom_preset_history_modal';
+    modal.className = 'custom_preset_modal_scroll';
+    frame.appendChild(modal);
     const removeModal = () => {
         overlay.remove();
-        modal.remove();
+        frame.remove();
     };
 
     const title = document.createElement('h3');
@@ -273,10 +277,10 @@ function showPromptHistoryModal(promptId) {
     overlay.addEventListener('click', removeModal);
 
     renderList();
-    document.body.append(overlay, modal);
+    document.body.append(overlay, frame);
     requestAnimationFrame(() => {
-        modal.style.top = Math.max(10, (window.innerHeight - modal.offsetHeight) / 2) + 'px';
-        modal.style.left = Math.max(10, (window.innerWidth - modal.offsetWidth) / 2) + 'px';
+        frame.style.top = Math.max(10, (window.innerHeight - frame.offsetHeight) / 2) + 'px';
+        frame.style.left = Math.max(10, (window.innerWidth - frame.offsetWidth) / 2) + 'px';
     });
 }
 

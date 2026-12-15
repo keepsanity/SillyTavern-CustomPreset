@@ -136,8 +136,12 @@ function updateBatchButton() {
 function showBatchTranslateModal() {
     const overlay = document.createElement('div');
     overlay.className = 'custom_preset_position_modal_overlay';
+    // 그림자는 바깥 틀에, 스크롤은 안쪽에 둔다
+    const frame = document.createElement('div');
+    frame.className = 'custom_preset_position_modal custom_preset_batch_modal';
     const modal = document.createElement('div');
-    modal.className = 'custom_preset_position_modal custom_preset_batch_modal';
+    modal.className = 'custom_preset_modal_scroll';
+    frame.appendChild(modal);
     const options = { mode: 'missing', enabledOnly: false };
 
     const render = () => {
@@ -287,7 +291,7 @@ function showBatchTranslateModal() {
     function removeModal() {
         listeners.delete(render);
         overlay.remove();
-        modal.remove();
+        frame.remove();
     }
 
     const stopAll = (e) => e.stopPropagation();
@@ -299,10 +303,10 @@ function showBatchTranslateModal() {
 
     listeners.add(render);
     render();
-    document.body.append(overlay, modal);
+    document.body.append(overlay, frame);
     requestAnimationFrame(() => {
-        modal.style.top = Math.max(10, (window.innerHeight - modal.offsetHeight) / 2) + 'px';
-        modal.style.left = Math.max(10, (window.innerWidth - modal.offsetWidth) / 2) + 'px';
+        frame.style.top = Math.max(10, (window.innerHeight - frame.offsetHeight) / 2) + 'px';
+        frame.style.left = Math.max(10, (window.innerWidth - frame.offsetWidth) / 2) + 'px';
     });
 }
 

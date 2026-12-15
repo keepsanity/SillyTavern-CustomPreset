@@ -771,8 +771,6 @@
     min-width: 0;
     max-width: 700px;
     width: calc(100% - 20px);
-    max-height: 85vh;
-    overflow-y: auto;
 }
 
 .custom_preset_compare_textarea {
@@ -1845,9 +1843,21 @@
     margin: 0;
 }
 
+/* 그림자와 스크롤을 한 요소에 같이 두면 창 전체가 뭉개져서, 바깥 틀은 그림자만 갖고 안쪽이 스크롤한다 */
+.custom_preset_compare_modal,
 .custom_preset_batch_modal {
+    display: flex;
+    flex-direction: column;
     max-height: 85vh;
+    padding: 0;
+}
+
+.custom_preset_modal_scroll {
+    flex: 1 1 auto;
+    min-height: 0;
     overflow-y: auto;
+    padding: 20px;
+    border-radius: inherit;
 }
 
 .custom_preset_batch_options {

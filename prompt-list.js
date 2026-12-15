@@ -43,14 +43,18 @@ function showCompareModal(sourcePrompt) {
 
     const removeModal = () => {
         overlay.remove();
-        modal.remove();
+        frame.remove();
     };
 
     const overlay = document.createElement('div');
     overlay.className = 'custom_preset_position_modal_overlay';
 
+    // 그림자는 바깥 틀에, 스크롤은 안쪽에 둔다
+    const frame = document.createElement('div');
+    frame.className = 'custom_preset_position_modal custom_preset_compare_modal';
     const modal = document.createElement('div');
-    modal.className = 'custom_preset_position_modal custom_preset_compare_modal';
+    modal.className = 'custom_preset_modal_scroll';
+    frame.appendChild(modal);
 
     // Title
     const title = document.createElement('h3');
@@ -180,16 +184,16 @@ function showCompareModal(sourcePrompt) {
     overlay.addEventListener('click', () => removeModal());
 
     document.body.appendChild(overlay);
-    document.body.appendChild(modal);
+    document.body.appendChild(frame);
 
     // Center modal
     requestAnimationFrame(() => {
-        const modalHeight = modal.offsetHeight;
-        const modalWidth = modal.offsetWidth;
+        const modalHeight = frame.offsetHeight;
+        const modalWidth = frame.offsetWidth;
         const viewH = window.innerHeight;
         const viewW = window.innerWidth;
-        modal.style.top = Math.max(10, (viewH - modalHeight) / 2) + 'px';
-        modal.style.left = Math.max(10, (viewW - modalWidth) / 2) + 'px';
+        frame.style.top = Math.max(10, (viewH - modalHeight) / 2) + 'px';
+        frame.style.left = Math.max(10, (viewW - modalWidth) / 2) + 'px';
     });
 }
 
