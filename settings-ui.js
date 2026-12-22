@@ -10,7 +10,7 @@ import { ensurePromptSearchControls } from './prompt-search.js';
 import { isQuickToggleGroupFeatureEnabled, renderQuickToggleButtons } from './quick-toggle.js';
 import { getFeatureSettings, saveFeatureSettings } from './settings-store.js';
 import { showTogglePresetCleanupModal } from './toggle-preset.js';
-import { applyTranslatedNamesToList, getGoogleTargetLanguage } from './translate.js';
+import { applyTranslatedNamesToList, getGoogleTargetLanguage, isVertexTranslationProfile } from './translate.js';
 import { L } from './translations.js';
 
 export function createExtensionSettingsMenu() {
@@ -507,6 +507,7 @@ export function createExtensionSettingsMenu() {
         show(translationProfileLabel, on && !google, 'block');
         show(translationProfileSelect, on && !google);
         show(translationProfileNote, on && !google);
+        show(translationVertexBlock, on && !google && isVertexTranslationProfile());
         show(translationTemplateLabel, on && !google, 'block');
         show(translationTemplateArea, on && !google);
         show(translationTemplateNote, on && !google);
@@ -626,6 +627,35 @@ export function createExtensionSettingsMenu() {
     translationProfileNote.className = 'notes';
     translationProfileNote.textContent = L.translationProfileNote;
 
+    // 번역 프로필이 Vertex AI일 때만 보이는 방식 선택
+    const translationVertexBlock = document.createElement('div');
+    translationVertexBlock.style.marginTop = '10px';
+    const translationVertexLabel = document.createElement('label');
+    translationVertexLabel.setAttribute('for', 'custom_preset_translation_vertex_mode');
+    translationVertexLabel.innerHTML = `<strong>${L.translationVertexMode}</strong>`;
+    translationVertexLabel.style.display = 'block';
+    translationVertexLabel.style.marginBottom = '4px';
+    const translationVertexSelect = document.createElement('select');
+    translationVertexSelect.id = 'custom_preset_translation_vertex_mode';
+    translationVertexSelect.className = 'text_pole';
+    for (const [value, text] of [['', L.translationVertexFollow], ['express', 'Express'], ['full', 'Full']]) {
+        const option = document.createElement('option');
+        option.value = value;
+        option.textContent = text;
+        translationVertexSelect.appendChild(option);
+    }
+    translationVertexSelect.value = ['express', 'full'].includes(settings.translationVertexAuthMode) ? settings.translationVertexAuthMode : '';
+    translationVertexSelect.addEventListener('change', () => {
+        settings.translationVertexAuthMode = translationVertexSelect.value;
+        saveFeatureSettings();
+    });
+    const translationVertexNote = document.createElement('small');
+    translationVertexNote.className = 'notes';
+    translationVertexNote.style.display = 'block';
+    translationVertexNote.style.marginTop = '4px';
+    translationVertexNote.textContent = L.translationVertexNote;
+    translationVertexBlock.append(translationVertexLabel, translationVertexSelect, translationVertexNote);
+
     const translationTemplateLabel = document.createElement('label');
     translationTemplateLabel.setAttribute('for', 'custom_preset_translation_template');
     translationTemplateLabel.innerHTML = `<strong>${L.translationPromptTemplate}</strong>`;
@@ -666,7 +696,7 @@ export function createExtensionSettingsMenu() {
         ['preset', L.settingsTabPreset, [row1, note1, rowSnapshot, noteSnapshot, row6, note6, row7, note7, rowPreview, notePreview]],
         ['translate', L.settingsTabTranslate, [
             row9, note9, translationProviderBlock, translationGoogleBlock,
-            translationProfileLabel, translationProfileSelect, translationProfileNote,
+            translationProfileLabel, translationProfileSelect, translationProfileNote, translationVertexBlock,
             translationTemplateLabel, translationTemplateArea, translationTemplateNote,
             translationViewBlock, ...nameTranslateRows, ...nameListRows, ...autoTranslateRows,
         ]],
@@ -712,6 +742,7 @@ export function createExtensionSettingsMenu() {
                 (profile) => {
                     settings.translationProfileId = profile?.id ?? '';
                     saveFeatureSettings();
+                    syncTranslationSub();
                 },
             );
         }

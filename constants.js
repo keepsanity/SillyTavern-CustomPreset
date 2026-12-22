@@ -73,6 +73,8 @@ export const FEATURE_DEFAULTS = {
     // 번역된 제목을 프롬프트 목록에도 보여줄지 (수정창에는 항상 보인다)
     showTranslatedNamesInList: true,
     translationProfileId: '',
+    // 번역 프로필이 Vertex AI일 때 쓸 방식: ''(ST 설정 따름) / 'express' / 'full'
+    translationVertexAuthMode: '',
     translationPromptTemplate: '',
     // 번역 보기 방식: 'modal'(따로 창) / 'inline'(원문 아래)
     translationViewMode: 'modal',

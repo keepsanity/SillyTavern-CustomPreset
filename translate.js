@@ -226,6 +226,23 @@ export function getTranslationBlocker() {
     return null;
 }
 
+// 번역 프로필이 Vertex AI인지
+export function isVertexTranslationProfile() {
+    try {
+        const context = SillyTavern.getContext();
+        const profile = context.extensionSettings?.connectionManager?.profiles?.find(p => p.id === getFeatureSettings().translationProfileId);
+        return context.CONNECT_API_MAP?.[profile?.api]?.source === 'vertexai';
+    } catch {
+        return false;
+    }
+}
+
+// Vertex AI 프로필이면 고른 방식을 요청에 실어 보낸다. 고르지 않았으면 ST 설정을 따른다.
+function getVertexOverride() {
+    const mode = getFeatureSettings().translationVertexAuthMode;
+    return (mode === 'express' || mode === 'full') && isVertexTranslationProfile() ? { vertexai_auth_mode: mode } : {};
+}
+
 async function requestChunk(text, signal, titled = false) {
     if (isGoogleTranslation()) return requestGoogleChunk(text, signal);
     const context = SillyTavern.getContext();
@@ -239,6 +256,7 @@ async function requestChunk(text, signal, titled = false) {
         messages,
         32000,
         { stream: false, signal, extractData: true, includePreset: false, includeInstruct: false },
+        getVertexOverride(),
     );
 
     let translated = '';
